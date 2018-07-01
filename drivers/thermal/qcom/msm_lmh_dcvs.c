@@ -7,6 +7,7 @@
 #define pr_fmt(fmt) "%s:%s " fmt, KBUILD_MODNAME, __func__
 
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/slab.h>
 #include <linux/thermal.h>
 #include <linux/of.h>
@@ -68,7 +69,8 @@ struct __limits_cdev_data {
 	u32 max_freq;
 };
 
-static bool lmh_enabled = false;
+static DEFINE_MUTEX(lmh_enable_lock);
+static bool lmh_enabled;
 
 struct limits_dcvs_hw {
 	char sensor_name[THERMAL_NAME_LENGTH];
@@ -266,21 +268,25 @@ static int limits_dcvs_write(u32 node_id, u32 fn, u32 setting, u32 val)
 
 static int enable_lmh(void)
 {
-	int ret;
+	int ret = 0;
 
+	/* The profile switch is global even though algorithms are per cluster. */
+	mutex_lock(&lmh_enable_lock);
 	if (lmh_enabled)
-		return 0;
+		goto out;
 
 	ret = qcom_scm_lmh_profile_change(LIMITS_PROFILE_CHANGE);
 	if (ret) {
 		pr_err("Error switching profile:[%d]. err:%d\n",
 		       LIMITS_PROFILE_CHANGE, ret);
-		return ret;
+		goto out;
 	}
 
 	lmh_enabled = true;
 
-	return 0;
+out:
+	mutex_unlock(&lmh_enable_lock);
+	return ret;
 }
 
 /*
