@@ -29,6 +29,11 @@ int rpmh_write_sleep_and_wake_no_child(const struct device *dev);
 
 void rpmh_invalidate(const struct device *dev);
 
+int rpmh_write_pdc_data(const struct device *dev,
+			const struct tcs_cmd *cmd, u32 n);
+
+int rpmh_ctrlr_idle(const struct device *dev);
+
 int rpmh_init_fast_path(const struct device *dev,
 			struct tcs_cmd *cmd, int n);
 
@@ -67,6 +72,13 @@ static inline int rpmh_write_sleep_and_wake_no_child(const struct device *dev)
 static inline void rpmh_invalidate(const struct device *dev)
 {
 }
+
+static inline int rpmh_write_pdc_data(const struct device *dev,
+				      const struct tcs_cmd *cmd, u32 n)
+{ return -ENODEV; }
+
+static inline int rpmh_ctrlr_idle(const struct device *dev)
+{ return 0; }
 
 static inline int rpmh_init_fast_path(const struct device *dev,
 				      struct tcs_cmd *msg, int n)
