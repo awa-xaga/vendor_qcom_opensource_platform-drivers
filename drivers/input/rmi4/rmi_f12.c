@@ -2,9 +2,20 @@
 /*
  * Copyright (c) 2012-2016 Synaptics Incorporated
  */
+#include <linux/fs.h>
 #include <linux/input.h>
 #include <linux/input/mt.h>
+#include <linux/kstrtox.h>
+#include <linux/module.h>
+#include <linux/mutex.h>
+#include <linux/notifier.h>
+#include <linux/of.h>
+#include <linux/pm_wakeup.h>
+#include <linux/proc_fs.h>
 #include <linux/rmi.h>
+#include <linux/string.h>
+#include <linux/uaccess.h>
+#include <linux/msm_drm_notify.h>
 #include "rmi_driver.h"
 #include "rmi_2d_sensor.h"
 
@@ -24,6 +35,15 @@ enum rmi_f12_object_type {
 };
 
 #define F12_DATA1_BYTES_PER_OBJ			8
+
+/* OnePlus S3706/S3706B low-power double-tap support */
+#define RMI_F12_S3706_GESTURE_CTRL_OFFSET	0x06
+#define RMI_F12_GESTURE_DATA_ADDR		0x000a
+#define RMI_F12_GESTURE_DATA_LEN		5
+#define RMI_F12_DTAP_DETECT			0x03
+#define RMI_F12_GESTURE_CTRL_BIT		BIT(1)
+#define RMI_F12_DT2W_PROC_DIR			"touchpanel"
+#define RMI_F12_DT2W_PROC_NAME			"double_tap_enable"
 
 struct f12_data {
 	struct rmi_2d_sensor sensor;
@@ -58,6 +78,18 @@ struct f12_data {
 
 	unsigned long *abs_mask;
 	unsigned long *rel_mask;
+
+	struct mutex dt2w_lock;
+	bool dt2w_supported;
+	bool dt2w_enabled;
+	bool dt2w_display_off;
+	bool gesture_active;
+	u16 gesture_ctrl_addr;
+	u16 gesture_data_addr;
+	struct proc_dir_entry *proc_dir;
+	struct proc_dir_entry *proc_entry;
+	struct notifier_block drm_nb;
+	struct wakeup_source *dt2w_ws;
 };
 
 static int rmi_f12_read_sensor_tuning(struct f12_data *f12)
@@ -195,6 +227,351 @@ static void rmi_f12_process_objects(struct f12_data *f12, u8 *data1, int size)
 		rmi_2d_sensor_abs_report(sensor, &sensor->objs[i], i);
 }
 
+static void rmi_f12_release_touches(struct f12_data *f12)
+{
+	struct rmi_2d_sensor *sensor = &f12->sensor;
+	struct input_dev *input = sensor->input;
+	int i;
+
+	if (!input || !sensor->report_abs)
+		return;
+
+	for (i = 0; i < sensor->nbr_fingers; i++) {
+		input_mt_slot(input, i);
+		input_mt_report_slot_state(input, MT_TOOL_FINGER, false);
+	}
+	input_mt_sync_frame(input);
+	input_sync(input);
+}
+
+static int rmi_f12_update_gesture_bit(struct f12_data *f12, bool enable)
+{
+	struct rmi_function *fn = f12->sensor.fn;
+	struct rmi_device *rmi_dev = fn->rmi_dev;
+	u8 buf[3];
+	int ret;
+
+	ret = rmi_read_block(rmi_dev, f12->gesture_ctrl_addr, buf, sizeof(buf));
+	if (ret) {
+		dev_err(&fn->dev, "Failed to read gesture control: %d\n", ret);
+		return ret;
+	}
+
+	if (enable)
+		buf[2] |= RMI_F12_GESTURE_CTRL_BIT;
+	else
+		buf[2] &= ~RMI_F12_GESTURE_CTRL_BIT;
+
+	ret = rmi_write_block(rmi_dev, f12->gesture_ctrl_addr, buf,
+			      sizeof(buf));
+	if (ret)
+		dev_err(&fn->dev, "Failed to write gesture control: %d\n", ret);
+
+	return ret;
+}
+
+static int rmi_f12_enter_gesture_locked(struct f12_data *f12)
+{
+	struct rmi_function *fn = f12->sensor.fn;
+	int ret;
+
+	if (f12->gesture_active)
+		return 0;
+
+	rmi_f12_release_touches(f12);
+	ret = rmi_f12_update_gesture_bit(f12, true);
+	if (ret)
+		return ret;
+
+	f12->gesture_active = true;
+	dev_info(&fn->dev, "OnePlus double-tap gesture mode enabled\n");
+	return 0;
+}
+
+static int rmi_f12_exit_gesture_locked(struct f12_data *f12)
+{
+	struct rmi_function *fn = f12->sensor.fn;
+	struct rmi_2d_sensor *sensor = &f12->sensor;
+	int ret;
+	int drain_ret;
+
+	if (!f12->gesture_active)
+		return 0;
+
+	ret = rmi_f12_update_gesture_bit(f12, false);
+	if (ret)
+		dev_warn(&fn->dev, "Failed to leave gesture mode: %d\n", ret);
+
+	/* Drain any pending F12 attention data after leaving gesture mode. */
+	if (f12->data_addr && sensor->data_pkt && sensor->pkt_size) {
+		drain_ret = rmi_read_block(fn->rmi_dev, f12->data_addr,
+					   sensor->data_pkt, sensor->pkt_size);
+		if (drain_ret)
+			dev_dbg(&fn->dev, "Failed to drain F12 data: %d\n",
+				drain_ret);
+	}
+
+	f12->gesture_active = false;
+	dev_info(&fn->dev, "OnePlus double-tap gesture mode disabled\n");
+	return ret;
+}
+
+static void rmi_f12_handle_gesture_locked(struct f12_data *f12)
+{
+	struct rmi_function *fn = f12->sensor.fn;
+	struct input_dev *input = f12->sensor.input;
+	u8 buf[RMI_F12_GESTURE_DATA_LEN];
+	int ret;
+
+	ret = rmi_read_block(fn->rmi_dev, f12->gesture_data_addr, buf,
+			     sizeof(buf));
+	if (ret) {
+		dev_err(&fn->dev, "Failed to read gesture data: %d\n", ret);
+		return;
+	}
+
+	if (buf[0] != RMI_F12_DTAP_DETECT) {
+		if (buf[0])
+			dev_dbg(&fn->dev, "Ignoring touch gesture 0x%02x\n",
+				buf[0]);
+		return;
+	}
+
+	dev_info(&fn->dev, "Double tap detected\n");
+	if (f12->dt2w_ws)
+		__pm_wakeup_event(f12->dt2w_ws, 2000);
+
+	input_report_key(input, KEY_WAKEUP, 1);
+	input_sync(input);
+	input_report_key(input, KEY_WAKEUP, 0);
+	input_sync(input);
+}
+
+static ssize_t rmi_f12_dt2w_read(struct file *file, char __user *user_buf,
+				 size_t count, loff_t *ppos)
+{
+	struct f12_data *f12 = PDE_DATA(file_inode(file));
+	char buf[4];
+	int len;
+
+	if (!f12)
+		return -ENODEV;
+
+	mutex_lock(&f12->dt2w_lock);
+	len = scnprintf(buf, sizeof(buf), "%d\n",
+			f12->dt2w_enabled ? 1 : 0);
+	mutex_unlock(&f12->dt2w_lock);
+
+	return simple_read_from_buffer(user_buf, count, ppos, buf, len);
+}
+
+static ssize_t rmi_f12_dt2w_write(struct file *file,
+				  const char __user *user_buf, size_t count,
+				  loff_t *ppos)
+{
+	struct f12_data *f12 = PDE_DATA(file_inode(file));
+	char buf[16];
+	int ret;
+	int val;
+
+	if (!f12)
+		return -ENODEV;
+	if (!count || count >= sizeof(buf))
+		return -EINVAL;
+	if (copy_from_user(buf, user_buf, count))
+		return -EFAULT;
+	buf[count] = '\0';
+
+	ret = kstrtoint(buf, 10, &val);
+	if (ret)
+		return ret;
+	val = !!val;
+
+	mutex_lock(&f12->dt2w_lock);
+	if (f12->dt2w_enabled != val) {
+		f12->dt2w_enabled = val;
+		if (f12->dt2w_display_off) {
+			if (val)
+				rmi_f12_enter_gesture_locked(f12);
+			else
+				rmi_f12_exit_gesture_locked(f12);
+		}
+		dev_info(&f12->sensor.fn->dev, "Double-tap wake %s\n",
+			 val ? "enabled" : "disabled");
+	}
+	mutex_unlock(&f12->dt2w_lock);
+
+	return count;
+}
+
+static const struct proc_ops rmi_f12_dt2w_proc_ops = {
+	.proc_read = rmi_f12_dt2w_read,
+	.proc_write = rmi_f12_dt2w_write,
+	.proc_lseek = default_llseek,
+};
+
+static int rmi_f12_dt2w_drm_notify(struct notifier_block *nb,
+				   unsigned long event, void *data)
+{
+	struct f12_data *f12 = container_of(nb, struct f12_data, drm_nb);
+	struct msm_drm_notifier *evdata = data;
+	int blank;
+
+	if (!evdata || evdata->id != MSM_DRM_PRIMARY_DISPLAY ||
+	    !evdata->data)
+		return NOTIFY_OK;
+	if (event != MSM_DRM_EARLY_EVENT_BLANK &&
+	    event != MSM_DRM_EVENT_BLANK)
+		return NOTIFY_OK;
+
+	blank = *(int *)evdata->data;
+	mutex_lock(&f12->dt2w_lock);
+	if (blank == MSM_DRM_BLANK_POWERDOWN) {
+		if (!f12->dt2w_display_off) {
+			f12->dt2w_display_off = true;
+			if (f12->dt2w_enabled)
+				rmi_f12_enter_gesture_locked(f12);
+		}
+	} else if (blank == MSM_DRM_BLANK_UNBLANK) {
+		if (f12->dt2w_display_off) {
+			f12->dt2w_display_off = false;
+			if (f12->gesture_active)
+				rmi_f12_exit_gesture_locked(f12);
+		}
+	}
+	mutex_unlock(&f12->dt2w_lock);
+
+	return NOTIFY_OK;
+}
+
+static int rmi_f12_dt2w_init(struct f12_data *f12)
+{
+	struct rmi_function *fn = f12->sensor.fn;
+	struct rmi_device *rmi_dev = fn->rmi_dev;
+	struct rmi_driver_data *drvdata = dev_get_drvdata(&rmi_dev->dev);
+	struct device_node *np = rmi_dev->xport->dev->of_node;
+	const char *product;
+	int ret;
+
+	if (!np || !of_property_read_bool(np, "oneplus,double-tap-wake"))
+		return 0;
+
+	if (!drvdata->f01_container ||
+	    !drvdata->f01_container->dev.driver) {
+		dev_warn(&fn->dev, "F01 is not ready for double-tap wake\n");
+		return -ENODEV;
+	}
+
+	product = rmi_f01_get_product_ID(drvdata->f01_container);
+	if (!product || strncmp(product, "S3706", 5)) {
+		dev_info(&fn->dev, "Double-tap wake unsupported on %s\n",
+			 product ? product : "unknown touch controller");
+		return -ENODEV;
+	}
+
+	mutex_init(&f12->dt2w_lock);
+	f12->gesture_ctrl_addr = fn->fd.control_base_addr +
+				 RMI_F12_S3706_GESTURE_CTRL_OFFSET;
+	f12->gesture_data_addr = RMI_F12_GESTURE_DATA_ADDR;
+	f12->dt2w_display_off = false;
+	f12->dt2w_enabled = false;
+	f12->gesture_active = false;
+
+	f12->dt2w_ws = wakeup_source_register(&rmi_dev->dev, "rmi-dt2w");
+	if (!f12->dt2w_ws)
+		dev_warn(&fn->dev, "Failed to register double-tap wake source\n");
+
+	input_set_capability(f12->sensor.input, EV_KEY, KEY_WAKEUP);
+
+	f12->proc_dir = proc_mkdir(RMI_F12_DT2W_PROC_DIR, NULL);
+	if (!f12->proc_dir) {
+		ret = -ENOMEM;
+		goto err;
+	}
+
+	f12->proc_entry = proc_create_data(RMI_F12_DT2W_PROC_NAME, 0666,
+					   f12->proc_dir,
+					   &rmi_f12_dt2w_proc_ops, f12);
+	if (!f12->proc_entry) {
+		ret = -ENOMEM;
+		goto err;
+	}
+
+	f12->drm_nb.notifier_call = rmi_f12_dt2w_drm_notify;
+	ret = msm_drm_register_client(&f12->drm_nb);
+	if (ret)
+		goto err;
+
+	f12->dt2w_supported = true;
+	dev_info(&fn->dev,
+		 "OnePlus double-tap wake ready (ctrl %#x, data %#x)\n",
+		 f12->gesture_ctrl_addr, f12->gesture_data_addr);
+	return 0;
+
+err:
+	dev_warn(&fn->dev, "Failed to initialize double-tap wake: %d\n", ret);
+	if (f12->proc_dir) {
+		proc_remove(f12->proc_dir);
+		f12->proc_dir = NULL;
+		f12->proc_entry = NULL;
+	}
+	if (f12->dt2w_ws) {
+		wakeup_source_unregister(f12->dt2w_ws);
+		f12->dt2w_ws = NULL;
+	}
+	return ret;
+}
+
+static void rmi_f12_dt2w_remove(struct f12_data *f12)
+{
+	struct rmi_function *fn = f12->sensor.fn;
+
+	if (!f12->dt2w_supported)
+		return;
+
+	msm_drm_unregister_client(&f12->drm_nb);
+
+	mutex_lock(&f12->dt2w_lock);
+	f12->dt2w_enabled = false;
+	if (f12->gesture_active)
+		rmi_f12_exit_gesture_locked(f12);
+	f12->dt2w_supported = false;
+	mutex_unlock(&f12->dt2w_lock);
+
+	if (f12->proc_dir) {
+		proc_remove(f12->proc_dir);
+		f12->proc_dir = NULL;
+		f12->proc_entry = NULL;
+	}
+	if (f12->dt2w_ws) {
+		wakeup_source_unregister(f12->dt2w_ws);
+		f12->dt2w_ws = NULL;
+	}
+
+	dev_info(&fn->dev, "OnePlus double-tap wake removed\n");
+}
+
+bool rmi_f12_is_gesture_active(struct rmi_device *rmi_dev)
+{
+	struct rmi_function *fn = rmi_find_function(rmi_dev, 0x12);
+	struct f12_data *f12;
+	bool active = false;
+
+	if (!fn || !fn->dev.driver)
+		return false;
+
+	f12 = dev_get_drvdata(&fn->dev);
+	if (!f12 || !f12->dt2w_supported)
+		return false;
+
+	mutex_lock(&f12->dt2w_lock);
+	active = f12->gesture_active;
+	mutex_unlock(&f12->dt2w_lock);
+
+	return active;
+}
+EXPORT_SYMBOL_GPL(rmi_f12_is_gesture_active);
+
 static irqreturn_t rmi_f12_attention(int irq, void *ctx)
 {
 	int retval;
@@ -204,6 +581,17 @@ static irqreturn_t rmi_f12_attention(int irq, void *ctx)
 	struct f12_data *f12 = dev_get_drvdata(&fn->dev);
 	struct rmi_2d_sensor *sensor = &f12->sensor;
 	int valid_bytes = sensor->pkt_size;
+	bool dt2w_locked = false;
+
+	if (f12->dt2w_supported) {
+		mutex_lock(&f12->dt2w_lock);
+		dt2w_locked = true;
+		if (f12->gesture_active) {
+			rmi_f12_handle_gesture_locked(f12);
+			mutex_unlock(&f12->dt2w_lock);
+			return IRQ_HANDLED;
+		}
+	}
 
 	if (drvdata->attn_data.data) {
 		if (sensor->attn_size > drvdata->attn_data.size)
@@ -220,6 +608,8 @@ static irqreturn_t rmi_f12_attention(int irq, void *ctx)
 		if (retval < 0) {
 			dev_err(&fn->dev, "Failed to read object data. Code: %d.\n",
 				retval);
+			if (dt2w_locked)
+				mutex_unlock(&f12->dt2w_lock);
 			return IRQ_RETVAL(retval);
 		}
 	}
@@ -229,6 +619,9 @@ static irqreturn_t rmi_f12_attention(int irq, void *ctx)
 			&sensor->data_pkt[f12->data1_offset], valid_bytes);
 
 	input_mt_sync_frame(sensor->input);
+
+	if (dt2w_locked)
+		mutex_unlock(&f12->dt2w_lock);
 
 	return IRQ_HANDLED;
 }
@@ -311,6 +704,18 @@ static int rmi_f12_config(struct rmi_function *fn)
 	if (ret)
 		dev_warn(&fn->dev,
 			"Failed to write F12 control registers: %d\n", ret);
+
+	if (f12->dt2w_supported) {
+		mutex_lock(&f12->dt2w_lock);
+		if (f12->gesture_active) {
+			ret = rmi_f12_update_gesture_bit(f12, true);
+			if (ret)
+				dev_warn(&fn->dev,
+					 "Failed to restore gesture mode: %d\n",
+					 ret);
+		}
+		mutex_unlock(&f12->dt2w_lock);
+	}
 
 	return 0;
 }
@@ -537,7 +942,21 @@ static int rmi_f12_probe(struct rmi_function *fn)
 	if (ret)
 		return ret;
 
+	ret = rmi_f12_dt2w_init(f12);
+	if (ret)
+		dev_warn(&fn->dev, "Double-tap wake not enabled: %d\n", ret);
+
 	return 0;
+}
+
+static void rmi_f12_remove(struct rmi_function *fn)
+{
+	struct f12_data *f12 = dev_get_drvdata(&fn->dev);
+
+	if (!f12)
+		return;
+
+	rmi_f12_dt2w_remove(f12);
 }
 
 struct rmi_function_handler rmi_f12_handler = {
@@ -546,6 +965,7 @@ struct rmi_function_handler rmi_f12_handler = {
 	},
 	.func = 0x12,
 	.probe = rmi_f12_probe,
+	.remove = rmi_f12_remove,
 	.config = rmi_f12_config,
 	.attention = rmi_f12_attention,
 };

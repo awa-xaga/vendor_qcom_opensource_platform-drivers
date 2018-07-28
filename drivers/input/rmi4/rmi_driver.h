@@ -99,6 +99,7 @@ void rmi_disable_irq(struct rmi_device *rmi_dev, bool enable_wake);
 int rmi_init_functions(struct rmi_driver_data *data);
 int rmi_initial_reset(struct rmi_device *rmi_dev, void *ctx,
 		      const struct pdt_entry *pdt);
+bool rmi_f12_is_gesture_active(struct rmi_device *rmi_dev);
 
 const char *rmi_f01_get_product_ID(struct rmi_function *fn);
 

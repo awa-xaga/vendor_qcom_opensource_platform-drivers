@@ -40,6 +40,8 @@ struct rmi_i2c_xport {
 
 	struct regulator_bulk_data supplies[2];
 	u32 startup_delay;
+	bool dt2w_suspended;
+	bool dt2w_irq_wake;
 };
 
 #define RMI_PAGE_SELECT_REGISTER 0xff
@@ -295,6 +297,22 @@ static int rmi_i2c_suspend(struct device *dev)
 	struct rmi_i2c_xport *rmi_i2c = i2c_get_clientdata(client);
 	int ret;
 
+	/*
+	 * While OnePlus double-tap wake is armed, keep the touch controller
+	 * powered in gesture mode and leave its interrupt enabled as a wake
+	 * source.  The normal RMI suspend path disables the regulators and IRQ.
+	 */
+	if (rmi_f12_is_gesture_active(rmi_i2c->xport.rmi_dev)) {
+		ret = enable_irq_wake(rmi_i2c->xport.pdata.irq);
+		if (ret)
+			dev_warn(dev, "Failed to enable gesture wake IRQ: %d\n",
+				 ret);
+		else
+			rmi_i2c->dt2w_irq_wake = true;
+		rmi_i2c->dt2w_suspended = true;
+		return 0;
+	}
+
 	ret = rmi_driver_suspend(rmi_i2c->xport.rmi_dev, true);
 	if (ret)
 		dev_warn(dev, "Failed to resume device: %d\n", ret);
@@ -310,6 +328,15 @@ static int rmi_i2c_resume(struct device *dev)
 	struct i2c_client *client = to_i2c_client(dev);
 	struct rmi_i2c_xport *rmi_i2c = i2c_get_clientdata(client);
 	int ret;
+
+	if (rmi_i2c->dt2w_suspended) {
+		if (rmi_i2c->dt2w_irq_wake) {
+			disable_irq_wake(rmi_i2c->xport.pdata.irq);
+			rmi_i2c->dt2w_irq_wake = false;
+		}
+		rmi_i2c->dt2w_suspended = false;
+		return 0;
+	}
 
 	ret = regulator_bulk_enable(ARRAY_SIZE(rmi_i2c->supplies),
 				    rmi_i2c->supplies);
