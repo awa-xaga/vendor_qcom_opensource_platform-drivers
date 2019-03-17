@@ -32,4 +32,26 @@ static inline int of_fdt_get_ddrtype(void)
 	return ddr_type;
 }
 
+static inline int of_fdt_get_ddrrank(int channel)
+{
+	struct device_node *mem_node;
+	char prop[32];
+	u32 rank;
+	int ret;
+
+	snprintf(prop, sizeof(prop), "ddr_device_rank_ch%d", channel);
+	mem_node = of_find_node_by_path("/memory");
+	if (!mem_node)
+		mem_node = of_find_node_by_name(NULL, "memory");
+	if (!mem_node)
+		return -ENOENT;
+
+	ret = of_property_read_u32(mem_node, prop, &rank);
+	of_node_put(mem_node);
+	if (ret)
+		return -ENOENT;
+
+	return rank;
+}
+
 #endif
