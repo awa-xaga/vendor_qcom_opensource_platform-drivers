@@ -1120,8 +1120,8 @@ static int disp_cc_sdm845_probe(struct platform_device *pdev)
 
 	clk_fabia_pll_configure(&disp_cc_pll0, regmap, &disp_cc_pll0_config);
 
-	/* Enable hardware clock gating for DSI and MDP clocks */
-	regmap_update_bits(regmap, 0x8000, 0x7f0, 0x7f0);
+	/* Keep MDP clock gating; let DSI select its own clock gates. */
+	regmap_update_bits(regmap, 0x8000, 0x10, 0x10);
 
 	ret = qcom_cc_really_probe(pdev, &disp_cc_sdm845_desc, regmap);
 	if (ret) {
