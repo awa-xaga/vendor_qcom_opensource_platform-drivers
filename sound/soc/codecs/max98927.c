@@ -7,6 +7,8 @@
  */
 
 #include <linux/acpi.h>
+#include <linux/delay.h>
+#include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
 #include <linux/regmap.h>
@@ -868,6 +870,7 @@ static int max98927_i2c_probe(struct i2c_client *i2c,
 	int ret = 0, value;
 	int reg = 0;
 	struct max98927_priv *max98927 = NULL;
+	struct gpio_desc *reset_gpio;
 
 	max98927 = devm_kzalloc(&i2c->dev,
 		sizeof(*max98927), GFP_KERNEL);
@@ -877,6 +880,19 @@ static int max98927_i2c_probe(struct i2c_client *i2c,
 		return ret;
 	}
 	i2c_set_clientdata(i2c, max98927);
+
+	reset_gpio = devm_gpiod_get_optional(&i2c->dev, "reset",
+					    GPIOD_OUT_HIGH);
+	if (IS_ERR(reset_gpio)) {
+		ret = PTR_ERR(reset_gpio);
+		dev_err(&i2c->dev, "Failed to get reset GPIO: %d\n", ret);
+		return ret;
+	}
+	if (reset_gpio) {
+		msleep(10);
+		gpiod_set_value_cansleep(reset_gpio, 0);
+		msleep(5);
+	}
 
 	/* update interleave mode info */
 	if (!of_property_read_u32(i2c->dev.of_node,
