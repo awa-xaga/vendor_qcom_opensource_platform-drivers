@@ -3,6 +3,8 @@
  * Legacy SDM845 ION userspace ABI on top of DMA-BUF heaps.
  *
  * The fd-based ALLOC and HEAP_QUERY have the same layout for both ABIs.
+ * Stock QSEECOM also uses the older handle-based ALLOC, MAP and FREE for
+ * its two reserved heaps.
  *
  * This driver is a compatibility front-end, not an allocator: every
  * allocation is a real DMA-BUF heap allocation and the returned fd is the
@@ -24,9 +26,11 @@
 #include <linux/dma-buf.h>
 #include <linux/dma-heap.h>
 #include <linux/fs.h>
+#include <linux/idr.h>
 #include <linux/log2.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
@@ -82,8 +86,26 @@ struct ion_heap_query {
 	__u32 reserved2;
 };
 
+/* The older libQSEEComAPI handle ABI uses size_t for len and align. */
+struct ion_old_allocation_data {
+	__u64 len;
+	__u64 align;
+	__u32 heap_id_mask;
+	__u32 flags;
+	__s32 handle;
+	__u32 padding;
+};
+
+struct ion_fd_data {
+	__s32 handle;
+	__s32 fd;
+};
+
 #define ION_IOC_MAGIC		'I'
 #define ION_IOC_ALLOC		_IOWR(ION_IOC_MAGIC, 0, struct ion_allocation_data)
+#define ION_IOC_ALLOC_OLD	_IOWR(ION_IOC_MAGIC, 0, struct ion_old_allocation_data)
+#define ION_IOC_FREE		_IOWR(ION_IOC_MAGIC, 1, __s32)
+#define ION_IOC_MAP		_IOWR(ION_IOC_MAGIC, 2, struct ion_fd_data)
 #define ION_IOC_HEAP_QUERY	_IOWR(ION_IOC_MAGIC, 8, struct ion_heap_query)
 
 #define ION_QSEECOM_TA_HEAP_ID	19
@@ -134,6 +156,11 @@ static const struct ion_secure_heap {
 };
 
 #define ION_SECURE_HEAP_COUNT ARRAY_SIZE(ion_secure_heaps)
+
+struct ion_file {
+	struct idr handles;
+	struct mutex lock;
+};
 
 static const struct ion_heap_desc *ion_heap_desc(u32 id)
 {
@@ -272,6 +299,96 @@ static int ion_alloc(void __user *arg)
 	return 0;
 }
 
+static int ion_alloc_handle(struct ion_file *client, u64 len, u64 align,
+			    u32 mask, u32 flags, __s32 __user *handle)
+{
+	struct dma_buf *buffer;
+	int id, ret = 0;
+
+	ret = ion_legacy_validate(align, mask, flags);
+	if (ret)
+		return ret;
+	buffer = ion_alloc_buffer(len, mask, flags);
+	if (IS_ERR(buffer))
+		return PTR_ERR(buffer);
+
+	mutex_lock(&client->lock);
+	id = idr_alloc(&client->handles, buffer, 1, INT_MAX, GFP_KERNEL);
+	if (id < 0) {
+		ret = id;
+	} else if (put_user(id, handle)) {
+		idr_remove(&client->handles, id);
+		ret = -EFAULT;
+	}
+	mutex_unlock(&client->lock);
+	if (ret)
+		dma_buf_put(buffer);
+	return ret;
+}
+
+static int ion_alloc_old(struct ion_file *client,
+			 struct ion_old_allocation_data __user *arg)
+{
+	struct ion_old_allocation_data data;
+
+	if (copy_from_user(&data, arg, sizeof(data)))
+		return -EFAULT;
+	return ion_alloc_handle(client, data.len, data.align, data.heap_id_mask,
+				data.flags, &arg->handle);
+}
+
+static int ion_map(struct ion_file *client, struct ion_fd_data __user *arg)
+{
+	struct dma_buf *buffer;
+	int id, fd;
+
+	if (get_user(id, &arg->handle))
+		return -EFAULT;
+	if (id <= 0)
+		return -EINVAL;
+	mutex_lock(&client->lock);
+	buffer = idr_find(&client->handles, id);
+	if (buffer)
+		get_dma_buf(buffer);
+	mutex_unlock(&client->lock);
+	if (!buffer)
+		return -EINVAL;
+
+	fd = get_unused_fd_flags(O_CLOEXEC);
+	if (fd < 0) {
+		dma_buf_put(buffer);
+		return fd;
+	}
+	if (put_user(fd, &arg->fd)) {
+		put_unused_fd(fd);
+		dma_buf_put(buffer);
+		return -EFAULT;
+	}
+	fd_install(fd, buffer->file);
+	return 0;
+}
+
+static int ion_free_handle(struct ion_file *client, __s32 __user *arg)
+{
+	struct dma_buf *buffer;
+	int id;
+
+	if (get_user(id, arg))
+		return -EFAULT;
+	/* libion probes FREE(0) to distinguish the fd-based ABI. */
+	if (!id)
+		return -ENOTTY;
+	if (id < 0)
+		return -EINVAL;
+	mutex_lock(&client->lock);
+	buffer = idr_remove(&client->handles, id);
+	mutex_unlock(&client->lock);
+	if (!buffer)
+		return -EINVAL;
+	dma_buf_put(buffer);
+	return 0;
+}
+
 static int ion_heap_query(void __user *arg)
 {
 	struct ion_heap_query query;
@@ -323,6 +440,7 @@ static int ion_heap_query(void __user *arg)
 
 static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
+	struct ion_file *client = file->private_data;
 	void __user *argp = (void __user *)arg;
 
 	switch (cmd) {
@@ -330,13 +448,46 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		return ion_alloc(argp);
 	case ION_IOC_HEAP_QUERY:
 		return ion_heap_query(argp);
+	case ION_IOC_ALLOC_OLD:
+		return ion_alloc_old(client, argp);
+	case ION_IOC_MAP:
+		return ion_map(client, argp);
+	case ION_IOC_FREE:
+		return ion_free_handle(client, argp);
 	default:
 		return -ENOTTY;
 	}
 }
 
+static int ion_open(struct inode *inode, struct file *file)
+{
+	struct ion_file *client = kzalloc(sizeof(*client), GFP_KERNEL);
+
+	if (!client)
+		return -ENOMEM;
+	idr_init(&client->handles);
+	mutex_init(&client->lock);
+	file->private_data = client;
+	return 0;
+}
+
+static int ion_release(struct inode *inode, struct file *file)
+{
+	struct ion_file *client = file->private_data;
+	struct dma_buf *buffer;
+	int id;
+
+	idr_for_each_entry(&client->handles, buffer, id)
+		dma_buf_put(buffer);
+	idr_destroy(&client->handles);
+	kfree(client);
+	return 0;
+}
+
 static const struct file_operations ion_fops = {
 	.owner		= THIS_MODULE,
+	.open		= ion_open,
+	.release	= ion_release,
 	.unlocked_ioctl	= ion_ioctl,
 #ifdef CONFIG_COMPAT
 	.compat_ioctl	= compat_ptr_ioctl,
