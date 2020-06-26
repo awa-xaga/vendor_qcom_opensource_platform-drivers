@@ -5,6 +5,8 @@
 #include <linux/fs.h>
 #include <linux/input.h>
 #include <linux/input/mt.h>
+#include <linux/kernel.h>
+#include <linux/ktime.h>
 #include <linux/kstrtox.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -36,14 +38,123 @@ enum rmi_f12_object_type {
 
 #define F12_DATA1_BYTES_PER_OBJ			8
 
-/* OnePlus S3706/S3706B low-power double-tap support */
+/*
+ * OnePlus S3706/S3706B low-power gesture support.
+ *
+ * Adapted from the OnePlus SDM845 4.19 BSP touchscreen driver
+ * (drivers/input/touchscreen/synaptics_driver_s3320.c, Copyright (C)
+ * 2008-2012 OEM Mobile Comm Corp., Ltd.) and aligned with the LineageOS
+ * TouchscreenGestureConfig userspace ABI (Copyright (C) 2025 The LineageOS
+ * Project).
+ */
 #define RMI_F12_S3706_GESTURE_CTRL_OFFSET	0x06
 #define RMI_F12_GESTURE_DATA_ADDR		0x000a
 #define RMI_F12_GESTURE_DATA_LEN		5
+#define RMI_F12_GESTURE_RAW_LEN			25
 #define RMI_F12_DTAP_DETECT			0x03
+#define RMI_F12_SWIPE_DETECT			0x07
+#define RMI_F12_CIRCLE_DETECT			0x08
+#define RMI_F12_VEE_DETECT			0x0a
+#define RMI_F12_UNICODE_DETECT			0x0b
+#define RMI_F12_FINGER_DOWN			0x0f
+#define RMI_F12_SINGLE_TAP			0x10
+#define RMI_F12_FINGER_UP			0x1f
 #define RMI_F12_GESTURE_CTRL_BIT		BIT(1)
-#define RMI_F12_DT2W_PROC_DIR			"touchpanel"
-#define RMI_F12_DT2W_PROC_NAME			"double_tap_enable"
+#define RMI_F12_GESTURE_CTRL_BUSY_BIT		BIT(5)
+#define RMI_F12_GESTURE_PROC_DIR		"touchpanel"
+
+/* OnePlus custom page descriptors and Fajita single-tap configuration */
+#define RMI_F12_F51_CUSTOM_PAGE			0x04
+#define RMI_F12_F51_CUSTOM_PDT_ADDR		0x04e9
+#define RMI_F12_F54_ANALOG_PDT_ADDR		0x01e9
+#define RMI_F12_FAJITA_SINGLE_TAP_PAGE		0x0400
+#define RMI_F12_FAJITA_SINGLE_TAP_DEFAULT_CMD	0x72
+#define RMI_F12_FAJITA_DTAP_TIMEOUT_US		600000
+#define RMI_F12_FAJITA_DTAP_MAX_DX		100
+#define RMI_F12_FAJITA_DTAP_MAX_DY		120
+
+/* Gesture key codes used by the OnePlus touchscreen userspace ABI */
+#define KEY_GESTURE_W				246
+#define KEY_GESTURE_M				247
+#define KEY_GESTURE_S				248
+#define KEY_GESTURE_CIRCLE			250
+#define KEY_GESTURE_TWO_SWIPE			251
+#define KEY_GESTURE_UP_ARROW			252
+#define KEY_GESTURE_LEFT_ARROW			253
+#define KEY_GESTURE_RIGHT_ARROW			254
+#define KEY_GESTURE_DOWN_ARROW			255
+#define KEY_GESTURE_SWIPE_LEFT			KEY_F5
+#define KEY_GESTURE_SWIPE_DOWN			KEY_F6
+#define KEY_GESTURE_SWIPE_RIGHT			KEY_F7
+#define KEY_GESTURE_SWIPE_UP			KEY_F8
+#define KEY_GESTURE_SINGLE_TAP			KEY_F9
+
+enum rmi_f12_gesture_id {
+	RMI_F12_GESTURE_DOUBLE_TAP = 0,
+	RMI_F12_GESTURE_DOUBLE_SWIPE,
+	RMI_F12_GESTURE_UP_ARROW,
+	RMI_F12_GESTURE_RIGHT_ARROW,
+	RMI_F12_GESTURE_DOWN_ARROW,
+	RMI_F12_GESTURE_LEFT_ARROW,
+	RMI_F12_GESTURE_UP_SWIPE,
+	RMI_F12_GESTURE_RIGHT_SWIPE,
+	RMI_F12_GESTURE_DOWN_SWIPE,
+	RMI_F12_GESTURE_LEFT_SWIPE,
+	RMI_F12_GESTURE_LETTER_M,
+	RMI_F12_GESTURE_LETTER_O,
+	RMI_F12_GESTURE_LETTER_S,
+	RMI_F12_GESTURE_LETTER_W,
+	RMI_F12_GESTURE_SINGLE_TAP,
+	RMI_F12_GESTURE_COUNT,
+};
+
+struct f12_data;
+
+struct rmi_f12_gesture_def {
+	const char *proc_name;
+	u32 keycode;
+	bool fajita_only;
+};
+
+static const struct rmi_f12_gesture_def
+rmi_f12_gesture_defs[RMI_F12_GESTURE_COUNT] = {
+	[RMI_F12_GESTURE_DOUBLE_TAP] =
+		{ "double_tap_enable", KEY_WAKEUP, false },
+	[RMI_F12_GESTURE_DOUBLE_SWIPE] =
+		{ "double_swipe_enable", KEY_GESTURE_TWO_SWIPE, false },
+	[RMI_F12_GESTURE_UP_ARROW] =
+		{ "up_arrow_enable", KEY_GESTURE_UP_ARROW, false },
+	[RMI_F12_GESTURE_RIGHT_ARROW] =
+		{ "right_arrow_enable", KEY_GESTURE_RIGHT_ARROW, false },
+	[RMI_F12_GESTURE_DOWN_ARROW] =
+		{ "down_arrow_enable", KEY_GESTURE_DOWN_ARROW, false },
+	[RMI_F12_GESTURE_LEFT_ARROW] =
+		{ "left_arrow_enable", KEY_GESTURE_LEFT_ARROW, false },
+	[RMI_F12_GESTURE_UP_SWIPE] =
+		{ "up_swipe_enable", KEY_GESTURE_SWIPE_UP, false },
+	[RMI_F12_GESTURE_RIGHT_SWIPE] =
+		{ "right_swipe_enable", KEY_GESTURE_SWIPE_RIGHT, false },
+	[RMI_F12_GESTURE_DOWN_SWIPE] =
+		{ "down_swipe_enable", KEY_GESTURE_SWIPE_DOWN, false },
+	[RMI_F12_GESTURE_LEFT_SWIPE] =
+		{ "left_swipe_enable", KEY_GESTURE_SWIPE_LEFT, false },
+	[RMI_F12_GESTURE_LETTER_M] =
+		{ "letter_m_enable", KEY_GESTURE_M, false },
+	[RMI_F12_GESTURE_LETTER_O] =
+		{ "letter_o_enable", KEY_GESTURE_CIRCLE, false },
+	[RMI_F12_GESTURE_LETTER_S] =
+		{ "letter_s_enable", KEY_GESTURE_S, false },
+	[RMI_F12_GESTURE_LETTER_W] =
+		{ "letter_w_enable", KEY_GESTURE_W, false },
+	[RMI_F12_GESTURE_SINGLE_TAP] =
+		{ "single_tap_enable", KEY_GESTURE_SINGLE_TAP, true },
+};
+
+struct rmi_f12_gesture_proc {
+	struct f12_data *f12;
+	int id;
+	struct proc_dir_entry *entry;
+};
 
 struct f12_data {
 	struct rmi_2d_sensor sensor;
@@ -79,17 +190,26 @@ struct f12_data {
 	unsigned long *abs_mask;
 	unsigned long *rel_mask;
 
-	struct mutex dt2w_lock;
-	bool dt2w_supported;
-	bool dt2w_enabled;
-	bool dt2w_display_off;
+	struct mutex gesture_lock;
+	bool gesture_supported;
+	bool gesture_display_off;
 	bool gesture_active;
+	bool is_fajita;
+	bool fajita_tap_pending;
+	bool have_last_gesture_raw;
+	u32 gestures_enabled;
 	u16 gesture_ctrl_addr;
 	u16 gesture_data_addr;
+	u16 f51_custom_data_addr;
+	u8 f54_analog_cmd_base;
+	u16 fajita_tap_x;
+	u16 fajita_tap_y;
+	ktime_t fajita_tap_time;
+	u8 last_gesture_raw[RMI_F12_GESTURE_RAW_LEN];
 	struct proc_dir_entry *proc_dir;
-	struct proc_dir_entry *proc_entry;
+	struct rmi_f12_gesture_proc gesture_procs[RMI_F12_GESTURE_COUNT];
 	struct notifier_block drm_nb;
-	struct wakeup_source *dt2w_ws;
+	struct wakeup_source *gesture_ws;
 };
 
 static int rmi_f12_read_sensor_tuning(struct f12_data *f12)
@@ -244,6 +364,11 @@ static void rmi_f12_release_touches(struct f12_data *f12)
 	input_sync(input);
 }
 
+static bool rmi_f12_any_gesture_enabled(struct f12_data *f12)
+{
+	return f12->gestures_enabled != 0;
+}
+
 static int rmi_f12_update_gesture_bit(struct f12_data *f12, bool enable)
 {
 	struct rmi_function *fn = f12->sensor.fn;
@@ -270,6 +395,170 @@ static int rmi_f12_update_gesture_bit(struct f12_data *f12, bool enable)
 	return ret;
 }
 
+/* Re-arm gesture reporting after a gesture that was not enabled. */
+static int rmi_f12_rearm_gesture_locked(struct f12_data *f12)
+{
+	struct rmi_function *fn = f12->sensor.fn;
+	struct rmi_device *rmi_dev = fn->rmi_dev;
+	u8 buf[3];
+	int ret;
+
+	ret = rmi_read_block(rmi_dev, f12->gesture_ctrl_addr, buf, sizeof(buf));
+	if (ret) {
+		dev_err(&fn->dev, "Failed to read gesture control: %d\n", ret);
+		return ret;
+	}
+
+	if (!(buf[2] & RMI_F12_GESTURE_CTRL_BUSY_BIT))
+		buf[2] |= RMI_F12_GESTURE_CTRL_BIT;
+
+	ret = rmi_write_block(rmi_dev, f12->gesture_ctrl_addr, buf,
+			      sizeof(buf));
+	if (ret)
+		dev_err(&fn->dev, "Failed to re-arm gesture control: %d\n", ret);
+
+	return ret;
+}
+
+static int rmi_f12_fajita_single_tap_enable_locked(struct f12_data *f12)
+{
+	struct rmi_function *fn = f12->sensor.fn;
+	struct rmi_device *rmi_dev = fn->rmi_dev;
+	u16 base = RMI_F12_FAJITA_SINGLE_TAP_PAGE;
+	u8 cmd[2] = { 0x04, 0x00 };
+	int ret;
+
+	ret = rmi_write(rmi_dev, base | 0x22, 0x01);
+	if (ret)
+		return ret;
+	ret = rmi_write(rmi_dev, base | 0x23, 0x1e);
+	if (ret)
+		return ret;
+	ret = rmi_write(rmi_dev, base | 0x24, 0x1e);
+	if (ret)
+		return ret;
+	ret = rmi_write(rmi_dev, base | 0x25, 0x32);
+	if (ret)
+		return ret;
+
+	/*
+	 * Match the 4.19 vendor sequence: its force-update command is issued
+	 * while page 4 is still selected.
+	 */
+	return rmi_write_block(rmi_dev,
+			       base | (f12->f54_analog_cmd_base & 0xff),
+			       cmd, sizeof(cmd));
+}
+
+static bool rmi_f12_fajita_check_double_tap_locked(struct f12_data *f12,
+						   const u8 *raw,
+						   bool have_raw)
+{
+	u16 x, y;
+	s64 elapsed_us;
+
+	if (!have_raw) {
+		f12->fajita_tap_pending = false;
+		return false;
+	}
+
+	x = (raw[1] << 8) | raw[0];
+	y = (raw[3] << 8) | raw[2];
+
+	if (!f12->fajita_tap_pending) {
+		f12->fajita_tap_pending = true;
+		f12->fajita_tap_x = x;
+		f12->fajita_tap_y = y;
+		f12->fajita_tap_time = ktime_get_boottime();
+		return false;
+	}
+
+	elapsed_us = ktime_to_us(ktime_sub(ktime_get_boottime(),
+					   f12->fajita_tap_time));
+	if (elapsed_us >= 0 &&
+	    elapsed_us <= RMI_F12_FAJITA_DTAP_TIMEOUT_US &&
+	    abs((int)x - (int)f12->fajita_tap_x) <
+			RMI_F12_FAJITA_DTAP_MAX_DX &&
+	    abs((int)y - (int)f12->fajita_tap_y) <
+			RMI_F12_FAJITA_DTAP_MAX_DY) {
+		f12->fajita_tap_pending = false;
+		return true;
+	}
+
+	/* This tap becomes the first tap of a new pair. */
+	f12->fajita_tap_pending = true;
+	f12->fajita_tap_x = x;
+	f12->fajita_tap_y = y;
+	f12->fajita_tap_time = ktime_get_boottime();
+	return false;
+}
+
+static int rmi_f12_map_swipe_id(u8 swipe_id)
+{
+	switch (swipe_id) {
+	case 0x41:
+		return RMI_F12_GESTURE_RIGHT_SWIPE;
+	case 0x42:
+		return RMI_F12_GESTURE_LEFT_SWIPE;
+	case 0x44:
+		return RMI_F12_GESTURE_DOWN_SWIPE;
+	case 0x48:
+		return RMI_F12_GESTURE_UP_SWIPE;
+	case 0x80:
+	case 0x84:
+		return RMI_F12_GESTURE_DOUBLE_SWIPE;
+	default:
+		return -1;
+	}
+}
+
+static int rmi_f12_map_gesture(struct f12_data *f12, u8 gesture_sign,
+			       const u8 *buf, u8 swipe_id, const u8 *raw,
+			       bool have_raw)
+{
+	switch (gesture_sign) {
+	case RMI_F12_DTAP_DETECT:
+		return RMI_F12_GESTURE_DOUBLE_TAP;
+	case RMI_F12_SWIPE_DETECT:
+		return rmi_f12_map_swipe_id(swipe_id);
+	case RMI_F12_CIRCLE_DETECT:
+		return RMI_F12_GESTURE_LETTER_O;
+	case RMI_F12_VEE_DETECT:
+		switch (buf[2]) {
+		case 0x01:
+			return RMI_F12_GESTURE_UP_ARROW;
+		case 0x02:
+			return RMI_F12_GESTURE_DOWN_ARROW;
+		case 0x04:
+			return RMI_F12_GESTURE_LEFT_ARROW;
+		case 0x08:
+			return RMI_F12_GESTURE_RIGHT_ARROW;
+		default:
+			return -1;
+		}
+	case RMI_F12_UNICODE_DETECT:
+		switch (buf[2]) {
+		case 0x77:
+			return RMI_F12_GESTURE_LETTER_W;
+		case 0x6d:
+			return RMI_F12_GESTURE_LETTER_M;
+		case 0x73:
+			return RMI_F12_GESTURE_LETTER_S;
+		default:
+			return -1;
+		}
+	case RMI_F12_SINGLE_TAP:
+		if (!f12->is_fajita)
+			return -1;
+		if (rmi_f12_fajita_check_double_tap_locked(f12, raw,
+							   have_raw))
+			return RMI_F12_GESTURE_DOUBLE_TAP;
+		return RMI_F12_GESTURE_SINGLE_TAP;
+	default:
+		return -1;
+	}
+}
+
 static int rmi_f12_enter_gesture_locked(struct f12_data *f12)
 {
 	struct rmi_function *fn = f12->sensor.fn;
@@ -283,8 +572,18 @@ static int rmi_f12_enter_gesture_locked(struct f12_data *f12)
 	if (ret)
 		return ret;
 
+	if (f12->is_fajita) {
+		ret = rmi_f12_fajita_single_tap_enable_locked(f12);
+		if (ret)
+			dev_warn(&fn->dev,
+				 "Failed to configure Fajita single tap: %d\n",
+				 ret);
+		f12->fajita_tap_pending = false;
+	}
+
+	f12->have_last_gesture_raw = false;
 	f12->gesture_active = true;
-	dev_info(&fn->dev, "OnePlus double-tap gesture mode enabled\n");
+	dev_info(&fn->dev, "OnePlus gesture mode enabled\n");
 	return 0;
 }
 
@@ -312,7 +611,9 @@ static int rmi_f12_exit_gesture_locked(struct f12_data *f12)
 	}
 
 	f12->gesture_active = false;
-	dev_info(&fn->dev, "OnePlus double-tap gesture mode disabled\n");
+	f12->fajita_tap_pending = false;
+	f12->have_last_gesture_raw = false;
+	dev_info(&fn->dev, "OnePlus gesture mode disabled\n");
 	return ret;
 }
 
@@ -321,6 +622,10 @@ static void rmi_f12_handle_gesture_locked(struct f12_data *f12)
 	struct rmi_function *fn = f12->sensor.fn;
 	struct input_dev *input = f12->sensor.input;
 	u8 buf[RMI_F12_GESTURE_DATA_LEN];
+	u8 raw[RMI_F12_GESTURE_RAW_LEN];
+	bool have_raw = false;
+	u8 swipe_id = 0;
+	int mapped;
 	int ret;
 
 	ret = rmi_read_block(fn->rmi_dev, f12->gesture_data_addr, buf,
@@ -330,51 +635,96 @@ static void rmi_f12_handle_gesture_locked(struct f12_data *f12)
 		return;
 	}
 
-	if (buf[0] != RMI_F12_DTAP_DETECT) {
-		if (buf[0])
-			dev_dbg(&fn->dev, "Ignoring touch gesture 0x%02x\n",
-				buf[0]);
-		return;
+	if (f12->f51_custom_data_addr) {
+		ret = rmi_read_block(fn->rmi_dev, f12->f51_custom_data_addr,
+				     raw, sizeof(raw));
+		if (!ret) {
+			have_raw = true;
+			swipe_id = raw[24];
+		} else {
+			dev_dbg(&fn->dev,
+				"Failed to read F51 gesture data: %d\n", ret);
+		}
+	}
+	if (!have_raw)
+		memset(raw, 0, sizeof(raw));
+
+	mapped = rmi_f12_map_gesture(f12, buf[0], buf, swipe_id, raw,
+				     have_raw);
+
+	/* Match the vendor driver's duplicate F51 packet filter. */
+	if (mapped != RMI_F12_GESTURE_DOUBLE_TAP &&
+	    mapped != RMI_F12_GESTURE_SINGLE_TAP) {
+		if (f12->have_last_gesture_raw &&
+		    !memcmp(f12->last_gesture_raw, raw, sizeof(raw))) {
+			dev_dbg(&fn->dev, "Ignoring duplicate gesture packet\n");
+			mapped = -1;
+		}
+		memcpy(f12->last_gesture_raw, raw, sizeof(raw));
+		f12->have_last_gesture_raw = true;
 	}
 
-	dev_info(&fn->dev, "Double tap detected\n");
-	if (f12->dt2w_ws)
-		__pm_wakeup_event(f12->dt2w_ws, 2000);
+	if (mapped >= 0 && (f12->gestures_enabled & BIT(mapped))) {
+		const struct rmi_f12_gesture_def *def;
 
-	input_report_key(input, KEY_WAKEUP, 1);
-	input_sync(input);
-	input_report_key(input, KEY_WAKEUP, 0);
-	input_sync(input);
+		def = &rmi_f12_gesture_defs[mapped];
+		if (mapped == RMI_F12_GESTURE_DOUBLE_TAP)
+			dev_info(&fn->dev, "Double tap detected\n");
+		else
+			dev_dbg(&fn->dev, "Gesture %s detected\n",
+				def->proc_name);
+
+		if (f12->gesture_ws)
+			__pm_wakeup_event(f12->gesture_ws, 2000);
+
+		input_report_key(input, def->keycode, 1);
+		input_sync(input);
+		input_report_key(input, def->keycode, 0);
+		input_sync(input);
+	} else {
+		if (buf[0])
+			dev_dbg(&fn->dev, "Gesture 0x%02x not enabled\n",
+				buf[0]);
+		ret = rmi_f12_rearm_gesture_locked(f12);
+		if (ret)
+			dev_dbg(&fn->dev,
+				"Failed to re-arm gesture engine: %d\n", ret);
+	}
 }
 
-static ssize_t rmi_f12_dt2w_read(struct file *file, char __user *user_buf,
-				 size_t count, loff_t *ppos)
+static ssize_t rmi_f12_gesture_read(struct file *file, char __user *user_buf,
+				    size_t count, loff_t *ppos)
 {
-	struct f12_data *f12 = PDE_DATA(file_inode(file));
+	struct rmi_f12_gesture_proc *gp = PDE_DATA(file_inode(file));
+	struct f12_data *f12;
 	char buf[4];
 	int len;
 
-	if (!f12)
+	if (!gp || !gp->f12)
 		return -ENODEV;
 
-	mutex_lock(&f12->dt2w_lock);
+	f12 = gp->f12;
+	mutex_lock(&f12->gesture_lock);
 	len = scnprintf(buf, sizeof(buf), "%d\n",
-			f12->dt2w_enabled ? 1 : 0);
-	mutex_unlock(&f12->dt2w_lock);
+			!!(f12->gestures_enabled & BIT(gp->id)));
+	mutex_unlock(&f12->gesture_lock);
 
 	return simple_read_from_buffer(user_buf, count, ppos, buf, len);
 }
 
-static ssize_t rmi_f12_dt2w_write(struct file *file,
-				  const char __user *user_buf, size_t count,
-				  loff_t *ppos)
+static ssize_t rmi_f12_gesture_write(struct file *file,
+				     const char __user *user_buf,
+				     size_t count, loff_t *ppos)
 {
-	struct f12_data *f12 = PDE_DATA(file_inode(file));
+	struct rmi_f12_gesture_proc *gp = PDE_DATA(file_inode(file));
+	struct f12_data *f12;
 	char buf[16];
+	bool old;
+	bool enable;
 	int ret;
 	int val;
 
-	if (!f12)
+	if (!gp || !gp->f12)
 		return -ENODEV;
 	if (!count || count >= sizeof(buf))
 		return -EINVAL;
@@ -385,33 +735,42 @@ static ssize_t rmi_f12_dt2w_write(struct file *file,
 	ret = kstrtoint(buf, 10, &val);
 	if (ret)
 		return ret;
-	val = !!val;
+	enable = !!val;
 
-	mutex_lock(&f12->dt2w_lock);
-	if (f12->dt2w_enabled != val) {
-		f12->dt2w_enabled = val;
-		if (f12->dt2w_display_off) {
-			if (val)
-				rmi_f12_enter_gesture_locked(f12);
-			else
-				rmi_f12_exit_gesture_locked(f12);
-		}
-		dev_info(&f12->sensor.fn->dev, "Double-tap wake %s\n",
-			 val ? "enabled" : "disabled");
+	f12 = gp->f12;
+	mutex_lock(&f12->gesture_lock);
+	old = !!(f12->gestures_enabled & BIT(gp->id));
+	if (old != enable) {
+		if (enable)
+			f12->gestures_enabled |= BIT(gp->id);
+		else
+			f12->gestures_enabled &= ~BIT(gp->id);
+		dev_info(&f12->sensor.fn->dev, "Gesture %s %s\n",
+			 rmi_f12_gesture_defs[gp->id].proc_name,
+			 enable ? "enabled" : "disabled");
 	}
-	mutex_unlock(&f12->dt2w_lock);
+
+	if (f12->gesture_display_off) {
+		if (rmi_f12_any_gesture_enabled(f12) &&
+		    !f12->gesture_active)
+			rmi_f12_enter_gesture_locked(f12);
+		else if (!rmi_f12_any_gesture_enabled(f12) &&
+			 f12->gesture_active)
+			rmi_f12_exit_gesture_locked(f12);
+	}
+	mutex_unlock(&f12->gesture_lock);
 
 	return count;
 }
 
-static const struct proc_ops rmi_f12_dt2w_proc_ops = {
-	.proc_read = rmi_f12_dt2w_read,
-	.proc_write = rmi_f12_dt2w_write,
+static const struct proc_ops rmi_f12_gesture_proc_ops = {
+	.proc_read = rmi_f12_gesture_read,
+	.proc_write = rmi_f12_gesture_write,
 	.proc_lseek = default_llseek,
 };
 
-static int rmi_f12_dt2w_drm_notify(struct notifier_block *nb,
-				   unsigned long event, void *data)
+static int rmi_f12_gesture_drm_notify(struct notifier_block *nb,
+				      unsigned long event, void *data)
 {
 	struct f12_data *f12 = container_of(nb, struct f12_data, drm_nb);
 	struct msm_drm_notifier *evdata = data;
@@ -425,130 +784,172 @@ static int rmi_f12_dt2w_drm_notify(struct notifier_block *nb,
 		return NOTIFY_OK;
 
 	blank = *(int *)evdata->data;
-	mutex_lock(&f12->dt2w_lock);
+	mutex_lock(&f12->gesture_lock);
 	if (blank == MSM_DRM_BLANK_POWERDOWN) {
-		if (!f12->dt2w_display_off) {
-			f12->dt2w_display_off = true;
-			if (f12->dt2w_enabled)
+		if (!f12->gesture_display_off) {
+			f12->gesture_display_off = true;
+			if (rmi_f12_any_gesture_enabled(f12))
 				rmi_f12_enter_gesture_locked(f12);
 		}
 	} else if (blank == MSM_DRM_BLANK_UNBLANK) {
-		if (f12->dt2w_display_off) {
-			f12->dt2w_display_off = false;
+		if (f12->gesture_display_off) {
+			f12->gesture_display_off = false;
 			if (f12->gesture_active)
 				rmi_f12_exit_gesture_locked(f12);
 		}
 	}
-	mutex_unlock(&f12->dt2w_lock);
+	mutex_unlock(&f12->gesture_lock);
 
 	return NOTIFY_OK;
 }
 
-static int rmi_f12_dt2w_init(struct f12_data *f12)
+static int rmi_f12_gesture_init(struct f12_data *f12)
 {
 	struct rmi_function *fn = f12->sensor.fn;
 	struct rmi_device *rmi_dev = fn->rmi_dev;
 	struct rmi_driver_data *drvdata = dev_get_drvdata(&rmi_dev->dev);
 	struct device_node *np = rmi_dev->xport->dev->of_node;
 	const char *product;
+	u8 desc[4];
 	int ret;
+	int i;
 
 	if (!np || !of_property_read_bool(np, "oneplus,double-tap-wake"))
 		return 0;
 
 	if (!drvdata->f01_container ||
 	    !drvdata->f01_container->dev.driver) {
-		dev_warn(&fn->dev, "F01 is not ready for double-tap wake\n");
+		dev_warn(&fn->dev, "F01 is not ready for gestures\n");
 		return -ENODEV;
 	}
 
 	product = rmi_f01_get_product_ID(drvdata->f01_container);
 	if (!product || strncmp(product, "S3706", 5)) {
-		dev_info(&fn->dev, "Double-tap wake unsupported on %s\n",
+		dev_info(&fn->dev, "OnePlus gestures unsupported on %s\n",
 			 product ? product : "unknown touch controller");
 		return -ENODEV;
 	}
 
-	mutex_init(&f12->dt2w_lock);
+	f12->is_fajita = of_property_read_bool(fn->dev.of_node, "oem,fajta") ||
+			 of_property_read_bool(np, "oem,fajta");
+	f12->f54_analog_cmd_base = RMI_F12_FAJITA_SINGLE_TAP_DEFAULT_CMD;
+	mutex_init(&f12->gesture_lock);
 	f12->gesture_ctrl_addr = fn->fd.control_base_addr +
 				 RMI_F12_S3706_GESTURE_CTRL_OFFSET;
 	f12->gesture_data_addr = RMI_F12_GESTURE_DATA_ADDR;
-	f12->dt2w_display_off = false;
-	f12->dt2w_enabled = false;
+	f12->gesture_display_off = false;
+	f12->gestures_enabled = 0;
 	f12->gesture_active = false;
 
-	f12->dt2w_ws = wakeup_source_register(&rmi_dev->dev, "rmi-dt2w");
-	if (!f12->dt2w_ws)
-		dev_warn(&fn->dev, "Failed to register double-tap wake source\n");
+	ret = rmi_read_block(rmi_dev, RMI_F12_F51_CUSTOM_PDT_ADDR, desc,
+			     sizeof(desc));
+	if (!ret) {
+		f12->f51_custom_data_addr =
+			(RMI_F12_F51_CUSTOM_PAGE << 8) | desc[3];
+		dev_dbg(&fn->dev,
+			"F51 custom PDT: q=%#x c=%#x ctrl=%#x data=%#x\n",
+			desc[0], desc[1], desc[2], desc[3]);
+	} else {
+		dev_warn(&fn->dev, "Failed to read F51 custom PDT: %d\n",
+			 ret);
+	}
 
-	input_set_capability(f12->sensor.input, EV_KEY, KEY_WAKEUP);
+	ret = rmi_read_block(rmi_dev, RMI_F12_F54_ANALOG_PDT_ADDR, desc,
+			     sizeof(desc));
+	if (!ret) {
+		f12->f54_analog_cmd_base = desc[1];
+		dev_dbg(&fn->dev,
+			"F54 analog PDT: q=%#x cmd=%#x ctrl=%#x data=%#x\n",
+			desc[0], desc[1], desc[2], desc[3]);
+	} else {
+		dev_warn(&fn->dev, "Failed to read F54 analog PDT: %d\n",
+			 ret);
+	}
 
-	f12->proc_dir = proc_mkdir(RMI_F12_DT2W_PROC_DIR, NULL);
+	f12->gesture_ws = wakeup_source_register(&rmi_dev->dev, "rmi-gesture");
+	if (!f12->gesture_ws)
+		dev_warn(&fn->dev, "Failed to register gesture wake source\n");
+
+	for (i = 0; i < RMI_F12_GESTURE_COUNT; i++)
+		input_set_capability(f12->sensor.input, EV_KEY,
+				     rmi_f12_gesture_defs[i].keycode);
+
+	f12->proc_dir = proc_mkdir(RMI_F12_GESTURE_PROC_DIR, NULL);
 	if (!f12->proc_dir) {
 		ret = -ENOMEM;
 		goto err;
 	}
 
-	f12->proc_entry = proc_create_data(RMI_F12_DT2W_PROC_NAME, 0666,
-					   f12->proc_dir,
-					   &rmi_f12_dt2w_proc_ops, f12);
-	if (!f12->proc_entry) {
-		ret = -ENOMEM;
-		goto err;
+	for (i = 0; i < RMI_F12_GESTURE_COUNT; i++) {
+		struct rmi_f12_gesture_proc *gp = &f12->gesture_procs[i];
+
+		if (rmi_f12_gesture_defs[i].fajita_only && !f12->is_fajita)
+			continue;
+
+		gp->f12 = f12;
+		gp->id = i;
+		gp->entry = proc_create_data(
+			rmi_f12_gesture_defs[i].proc_name, 0666,
+			f12->proc_dir, &rmi_f12_gesture_proc_ops, gp);
+		if (!gp->entry) {
+			ret = -ENOMEM;
+			goto err;
+		}
 	}
 
-	f12->drm_nb.notifier_call = rmi_f12_dt2w_drm_notify;
+	f12->drm_nb.notifier_call = rmi_f12_gesture_drm_notify;
 	ret = msm_drm_register_client(&f12->drm_nb);
 	if (ret)
 		goto err;
 
-	f12->dt2w_supported = true;
+	f12->gesture_supported = true;
 	dev_info(&fn->dev,
-		 "OnePlus double-tap wake ready (ctrl %#x, data %#x)\n",
-		 f12->gesture_ctrl_addr, f12->gesture_data_addr);
+		 "OnePlus gestures ready (%s, fajita=%d, ctrl=%#x, data=%#x, f51=%#x, f54cmd=%#x)\n",
+		 product, f12->is_fajita, f12->gesture_ctrl_addr,
+		 f12->gesture_data_addr, f12->f51_custom_data_addr,
+		 f12->f54_analog_cmd_base);
 	return 0;
 
 err:
-	dev_warn(&fn->dev, "Failed to initialize double-tap wake: %d\n", ret);
+	dev_warn(&fn->dev, "Failed to initialize OnePlus gestures: %d\n",
+		 ret);
 	if (f12->proc_dir) {
 		proc_remove(f12->proc_dir);
 		f12->proc_dir = NULL;
-		f12->proc_entry = NULL;
 	}
-	if (f12->dt2w_ws) {
-		wakeup_source_unregister(f12->dt2w_ws);
-		f12->dt2w_ws = NULL;
+	if (f12->gesture_ws) {
+		wakeup_source_unregister(f12->gesture_ws);
+		f12->gesture_ws = NULL;
 	}
 	return ret;
 }
 
-static void rmi_f12_dt2w_remove(struct f12_data *f12)
+static void rmi_f12_gesture_remove(struct f12_data *f12)
 {
 	struct rmi_function *fn = f12->sensor.fn;
 
-	if (!f12->dt2w_supported)
+	if (!f12->gesture_supported)
 		return;
 
 	msm_drm_unregister_client(&f12->drm_nb);
 
-	mutex_lock(&f12->dt2w_lock);
-	f12->dt2w_enabled = false;
+	mutex_lock(&f12->gesture_lock);
+	f12->gestures_enabled = 0;
 	if (f12->gesture_active)
 		rmi_f12_exit_gesture_locked(f12);
-	f12->dt2w_supported = false;
-	mutex_unlock(&f12->dt2w_lock);
+	f12->gesture_supported = false;
+	mutex_unlock(&f12->gesture_lock);
 
 	if (f12->proc_dir) {
 		proc_remove(f12->proc_dir);
 		f12->proc_dir = NULL;
-		f12->proc_entry = NULL;
 	}
-	if (f12->dt2w_ws) {
-		wakeup_source_unregister(f12->dt2w_ws);
-		f12->dt2w_ws = NULL;
+	if (f12->gesture_ws) {
+		wakeup_source_unregister(f12->gesture_ws);
+		f12->gesture_ws = NULL;
 	}
 
-	dev_info(&fn->dev, "OnePlus double-tap wake removed\n");
+	dev_info(&fn->dev, "OnePlus gestures removed\n");
 }
 
 bool rmi_f12_is_gesture_active(struct rmi_device *rmi_dev)
@@ -561,12 +962,12 @@ bool rmi_f12_is_gesture_active(struct rmi_device *rmi_dev)
 		return false;
 
 	f12 = dev_get_drvdata(&fn->dev);
-	if (!f12 || !f12->dt2w_supported)
+	if (!f12 || !f12->gesture_supported)
 		return false;
 
-	mutex_lock(&f12->dt2w_lock);
+	mutex_lock(&f12->gesture_lock);
 	active = f12->gesture_active;
-	mutex_unlock(&f12->dt2w_lock);
+	mutex_unlock(&f12->gesture_lock);
 
 	return active;
 }
@@ -581,14 +982,14 @@ static irqreturn_t rmi_f12_attention(int irq, void *ctx)
 	struct f12_data *f12 = dev_get_drvdata(&fn->dev);
 	struct rmi_2d_sensor *sensor = &f12->sensor;
 	int valid_bytes = sensor->pkt_size;
-	bool dt2w_locked = false;
+	bool gesture_locked = false;
 
-	if (f12->dt2w_supported) {
-		mutex_lock(&f12->dt2w_lock);
-		dt2w_locked = true;
+	if (f12->gesture_supported) {
+		mutex_lock(&f12->gesture_lock);
+		gesture_locked = true;
 		if (f12->gesture_active) {
 			rmi_f12_handle_gesture_locked(f12);
-			mutex_unlock(&f12->dt2w_lock);
+			mutex_unlock(&f12->gesture_lock);
 			return IRQ_HANDLED;
 		}
 	}
@@ -608,8 +1009,8 @@ static irqreturn_t rmi_f12_attention(int irq, void *ctx)
 		if (retval < 0) {
 			dev_err(&fn->dev, "Failed to read object data. Code: %d.\n",
 				retval);
-			if (dt2w_locked)
-				mutex_unlock(&f12->dt2w_lock);
+			if (gesture_locked)
+				mutex_unlock(&f12->gesture_lock);
 			return IRQ_RETVAL(retval);
 		}
 	}
@@ -620,8 +1021,8 @@ static irqreturn_t rmi_f12_attention(int irq, void *ctx)
 
 	input_mt_sync_frame(sensor->input);
 
-	if (dt2w_locked)
-		mutex_unlock(&f12->dt2w_lock);
+	if (gesture_locked)
+		mutex_unlock(&f12->gesture_lock);
 
 	return IRQ_HANDLED;
 }
@@ -705,16 +1106,23 @@ static int rmi_f12_config(struct rmi_function *fn)
 		dev_warn(&fn->dev,
 			"Failed to write F12 control registers: %d\n", ret);
 
-	if (f12->dt2w_supported) {
-		mutex_lock(&f12->dt2w_lock);
+	if (f12->gesture_supported) {
+		mutex_lock(&f12->gesture_lock);
 		if (f12->gesture_active) {
 			ret = rmi_f12_update_gesture_bit(f12, true);
-			if (ret)
+			if (ret) {
 				dev_warn(&fn->dev,
 					 "Failed to restore gesture mode: %d\n",
 					 ret);
+			} else if (f12->is_fajita) {
+				ret = rmi_f12_fajita_single_tap_enable_locked(f12);
+				if (ret)
+					dev_warn(&fn->dev,
+						 "Failed to restore Fajita single tap: %d\n",
+						 ret);
+			}
 		}
-		mutex_unlock(&f12->dt2w_lock);
+		mutex_unlock(&f12->gesture_lock);
 	}
 
 	return 0;
@@ -942,9 +1350,9 @@ static int rmi_f12_probe(struct rmi_function *fn)
 	if (ret)
 		return ret;
 
-	ret = rmi_f12_dt2w_init(f12);
+	ret = rmi_f12_gesture_init(f12);
 	if (ret)
-		dev_warn(&fn->dev, "Double-tap wake not enabled: %d\n", ret);
+		dev_warn(&fn->dev, "OnePlus gestures not enabled: %d\n", ret);
 
 	return 0;
 }
@@ -956,7 +1364,7 @@ static void rmi_f12_remove(struct rmi_function *fn)
 	if (!f12)
 		return;
 
-	rmi_f12_dt2w_remove(f12);
+	rmi_f12_gesture_remove(f12);
 }
 
 struct rmi_function_handler rmi_f12_handler = {
