@@ -1164,7 +1164,7 @@ static int qti_haptics_hw_init(struct qti_hap_chip *chip)
 	} else {
 		addr = REG_HAP_AUTO_RES_CFG;
 		mask = LRA_AUTO_RES_MODE_MASK | LRA_HIGH_Z_MASK | LRA_RES_CAL_MASK;
-		val |= (config->lra_auto_res_mode << LRA_AUTO_RES_MODE_SHIFT);
+		val = config->lra_auto_res_mode << LRA_AUTO_RES_MODE_SHIFT;
 		val |= (HAP_LRA_HIGH_Z_OPT3 << LRA_HIGH_Z_SHIFT);
 	}
 	rc = qti_haptics_masked_write(chip, addr, mask, val);
@@ -1427,22 +1427,21 @@ static int qti_haptics_lra_parse_dt(struct qti_hap_chip *chip)
 	config->lra_allow_variable_play_rate = of_property_read_bool(node,
 					"qcom,lra-allow-variable-play-rate");
 
-	config->lra_auto_res_mode = AUTO_RES_MODE_ZXD;
+	config->lra_auto_res_mode = chip->revid->pmic_subtype == PM660_SUBTYPE ?
+		AUTO_RES_MODE_ZXD : HAP_AUTO_RES_ZXD_EOP;
 	rc = of_property_read_string(node, "qcom,lra-auto-resonance-mode",
 					&str);
 	if (!rc) {
 		if (chip->revid->pmic_subtype == PM660_SUBTYPE) {
-			config->lra_auto_res_mode =
-					AUTO_RES_MODE_QWD;
 			if (strcmp(str, "zxd") == 0)
 				config->lra_auto_res_mode =
 						AUTO_RES_MODE_ZXD;
 			else if (strcmp(str, "qwd") == 0)
 				config->lra_auto_res_mode =
 						AUTO_RES_MODE_QWD;
+			else
+				goto invalid_auto_res;
 		} else {
-			config->lra_auto_res_mode =
-					HAP_AUTO_RES_ZXD_EOP;
 			if (strcmp(str, "none") == 0)
 				config->lra_auto_res_mode =
 					HAP_AUTO_RES_NONE;
@@ -1455,13 +1454,19 @@ static int qti_haptics_lra_parse_dt(struct qti_hap_chip *chip)
 			else if (strcmp(str, "max-qwd") == 0)
 				config->lra_auto_res_mode =
 					HAP_AUTO_RES_MAX_QWD;
-			else
+			else if (strcmp(str, "zxd-eop") == 0)
 				config->lra_auto_res_mode =
-					HAP_AUTO_RES_ZXD_EOP;
+						HAP_AUTO_RES_ZXD_EOP;
+			else
+				goto invalid_auto_res;
 		}
 	}
 
 	return 0;
+
+invalid_auto_res:
+	dev_err(chip->dev, "Invalid auto resonance mode: %s\n", str);
+	return -EINVAL;
 }
 
 static int qti_haptics_parse_dt(struct qti_hap_chip *chip)
