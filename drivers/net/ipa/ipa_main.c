@@ -11,7 +11,10 @@
 #include <linux/bug.h>
 #include <linux/io.h>
 #include <linux/firmware.h>
+#include <linux/jiffies.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
+#include <linux/workqueue.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/of_address.h>
@@ -637,6 +640,72 @@ static bool ipa_version_valid(enum ipa_version version)
 	}
 }
 
+#define IPA_FW_RETRY_DELAY_MS	500
+
+static DEFINE_MUTEX(ipa_fw_retry_lock);
+static struct delayed_work ipa_fw_retry_work;
+static struct platform_device *ipa_fw_retry_pdev;
+
+static void ipa_clear_fw_retry(struct platform_device *pdev)
+{
+	mutex_lock(&ipa_fw_retry_lock);
+	if (ipa_fw_retry_pdev == pdev)
+		ipa_fw_retry_pdev = NULL;
+	mutex_unlock(&ipa_fw_retry_lock);
+	put_device(&pdev->dev);
+}
+
+static void ipa_fw_retry_workfn(struct work_struct *work)
+{
+	struct platform_device *pdev;
+	int ret;
+
+	mutex_lock(&ipa_fw_retry_lock);
+	pdev = ipa_fw_retry_pdev;
+	mutex_unlock(&ipa_fw_retry_lock);
+	if (!pdev)
+		return;
+
+	if (pdev->dev.driver) {
+		ipa_clear_fw_retry(pdev);
+		return;
+	}
+
+	ret = device_attach(&pdev->dev);
+	if (ret < 0)
+		dev_err(&pdev->dev, "failed to retry IPA probe: %d\n", ret);
+
+	mutex_lock(&ipa_fw_retry_lock);
+	if (ipa_fw_retry_pdev != pdev) {
+		mutex_unlock(&ipa_fw_retry_lock);
+		return;
+	}
+	if (pdev->dev.driver) {
+		ipa_fw_retry_pdev = NULL;
+		mutex_unlock(&ipa_fw_retry_lock);
+		put_device(&pdev->dev);
+		return;
+	}
+	schedule_delayed_work(&ipa_fw_retry_work,
+			      msecs_to_jiffies(IPA_FW_RETRY_DELAY_MS));
+	mutex_unlock(&ipa_fw_retry_lock);
+}
+
+static void ipa_schedule_fw_retry(struct platform_device *pdev)
+{
+	mutex_lock(&ipa_fw_retry_lock);
+	if (!ipa_fw_retry_pdev) {
+		get_device(&pdev->dev);
+		ipa_fw_retry_pdev = pdev;
+		dev_info(&pdev->dev,
+			 "IPA firmware not ready, retrying from vendor firmware\n");
+	}
+	if (ipa_fw_retry_pdev == pdev)
+		schedule_delayed_work(&ipa_fw_retry_work,
+				      msecs_to_jiffies(IPA_FW_RETRY_DELAY_MS));
+	mutex_unlock(&ipa_fw_retry_lock);
+}
+
 /**
  * ipa_probe() - IPA platform driver probe function
  * @pdev:	Platform device pointer
@@ -760,8 +829,11 @@ static int ipa_probe(struct platform_device *pdev)
 	 * and install it.  If that succeeds we can proceed with setup.
 	 */
 	ret = ipa_firmware_load(dev);
-	if (ret)
+	if (ret) {
+		if (ret == -ENOENT)
+			ipa_schedule_fw_retry(pdev);
 		goto err_deconfig;
+	}
 
 	ret = ipa_setup(ipa);
 	if (ret)
@@ -867,7 +939,28 @@ static struct platform_driver ipa_driver = {
 	},
 };
 
-module_platform_driver(ipa_driver);
+static int __init ipa_init(void)
+{
+	INIT_DELAYED_WORK(&ipa_fw_retry_work, ipa_fw_retry_workfn);
+	return platform_driver_register(&ipa_driver);
+}
+module_init(ipa_init);
+
+static void __exit ipa_exit(void)
+{
+	struct platform_device *pdev;
+
+	cancel_delayed_work_sync(&ipa_fw_retry_work);
+	platform_driver_unregister(&ipa_driver);
+
+	mutex_lock(&ipa_fw_retry_lock);
+	pdev = ipa_fw_retry_pdev;
+	ipa_fw_retry_pdev = NULL;
+	mutex_unlock(&ipa_fw_retry_lock);
+	if (pdev)
+		put_device(&pdev->dev);
+}
+module_exit(ipa_exit);
 
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("Qualcomm IP Accelerator device driver");
