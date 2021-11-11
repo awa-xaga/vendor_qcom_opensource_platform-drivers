@@ -670,6 +670,17 @@ static int qcom_smmu_def_domain_type(struct device *dev)
 {
 	const struct of_device_id *match =
 		of_match_device(qcom_smmu_client_of_match, dev);
+	const char *dma_mode;
+
+	/*
+	 * KGSL owns the user and secure domains on its context devices. Do not
+	 * consume either of the GPU's two reserved banks with a default DMA
+	 * domain before KGSL attaches those domains.
+	 */
+	if (of_device_is_compatible(dev->of_node, "qcom,smmu-kgsl-cb") &&
+	    !of_property_read_string(dev->of_node, "qcom,iommu-dma", &dma_mode) &&
+	    !strcmp(dma_mode, "disabled"))
+		return IOMMU_DOMAIN_IDENTITY;
 
 	return match ? IOMMU_DOMAIN_IDENTITY : 0;
 }
