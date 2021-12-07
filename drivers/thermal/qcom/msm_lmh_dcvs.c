@@ -20,15 +20,21 @@
 #include <linux/timer.h>
 #include <linux/pm_opp.h>
 #include <linux/atomic.h>
+#include <linux/qcom_scm.h>
 #include <linux/regulator/consumer.h>
 
 #include <asm/smp_plat.h>
 #include <asm/cacheflush.h>
 
 #define LIMITS_DCVSH			0x10
+#define LIMITS_PROFILE_CHANGE		0x01
 #define LIMITS_NODE_DCVS		0x44435653
 
 #define LIMITS_SUB_FN_THERMAL		0x54484D4C
+#define LIMITS_SUB_FN_CRNT		0x43524E54
+#define LIMITS_SUB_FN_REL		0x52454C00
+#define LIMITS_SUB_FN_BCL		0x42434C00
+#define LIMITS_ALGO_MODE_ENABLE		0x454E424C
 #define LIMITS_HI_THRESHOLD		0x48494748
 #define LIMITS_LOW_THRESHOLD		0x4C4F5700
 #define LIMITS_ARM_THRESHOLD		0x41524D00
@@ -236,6 +242,93 @@ static irqreturn_t lmh_dcvs_handle_isr(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+/*
+ * Program the LMH/DCVS hardware block through the SCM interface.  The 4.19
+ * driver issued the SMC directly through scm_call2(); the 5.15 tree moved the
+ * SMC into the qcom-scm driver, so use its LMH helpers instead.  The payload
+ * layout is the same one the firmware expects: algorithm, sub-algorithm,
+ * setting, value count, value.
+ */
+static int limits_dcvs_write(u32 node_id, u32 fn, u32 setting, u32 val)
+{
+	int ret;
+
+	ret = qcom_scm_lmh_dcvsh(fn, setting, val, LIMITS_NODE_DCVS,
+				 node_id, 0);
+	if (ret)
+		pr_err("Unable to write LIMITS 0x%x (node 0x%x):%d\n",
+		       fn, node_id, ret);
+
+	return ret;
+}
+
+static int enable_lmh(void)
+{
+	int ret;
+
+	ret = qcom_scm_lmh_profile_change(LIMITS_PROFILE_CHANGE);
+	if (ret) {
+		pr_err("Error switching profile:[%d]. err:%d\n",
+		       LIMITS_PROFILE_CHANGE, ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+/*
+ * The SDM845 firmware does not pre-configure LMH, so the OS has to enable the
+ * thermal, current-sense, reliability and BCL algorithms for each cluster,
+ * then switch the LMH profile.  This is the `qcom,legacy-lmh-enable` path.
+ */
+static int limits_dcvs_legacy_enable(struct limits_dcvs_hw *hw,
+				     struct device_node *dn)
+{
+	int ret;
+
+	if (!of_property_read_bool(dn, "qcom,legacy-lmh-enable"))
+		return 0;
+
+	if (!qcom_scm_lmh_dcvsh_available()) {
+		pr_err("LMH DCVS SCM call not available\n");
+		return -EOPNOTSUPP;
+	}
+
+	ret = limits_dcvs_write(hw->affinity, LIMITS_SUB_FN_THERMAL,
+				LIMITS_ALGO_MODE_ENABLE, 1);
+	if (ret) {
+		pr_err("Unable to enable THERM algo for cluster 0x%x\n",
+		       hw->affinity);
+		return ret;
+	}
+
+	ret = limits_dcvs_write(hw->affinity, LIMITS_SUB_FN_CRNT,
+				LIMITS_ALGO_MODE_ENABLE, 1);
+	if (ret) {
+		pr_err("Unable to enable CRNT algo for cluster 0x%x\n",
+		       hw->affinity);
+		return ret;
+	}
+
+	ret = limits_dcvs_write(hw->affinity, LIMITS_SUB_FN_REL,
+				LIMITS_ALGO_MODE_ENABLE, 1);
+	if (ret) {
+		pr_err("Unable to enable REL algo for cluster 0x%x\n",
+		       hw->affinity);
+		return ret;
+	}
+
+	ret = limits_dcvs_write(hw->affinity, LIMITS_SUB_FN_BCL,
+				LIMITS_ALGO_MODE_ENABLE, 1);
+	if (ret) {
+		pr_err("Unable to enable BCL algo for cluster 0x%x\n",
+		       hw->affinity);
+		return ret;
+	}
+
+	return enable_lmh();
+}
+
 static void limits_isens_qref_init(struct platform_device *pdev,
 					struct limits_dcvs_hw *hw,
 					int idx, char *reg_name,
@@ -365,6 +458,10 @@ static int limits_dcvs_probe(struct platform_device *pdev)
 	default:
 		return -EINVAL;
 	}
+
+	ret = limits_dcvs_legacy_enable(hw, dn);
+	if (ret)
+		return ret;
 
 	addr = of_get_address(dn, 0, NULL, NULL);
 	if (!addr) {
