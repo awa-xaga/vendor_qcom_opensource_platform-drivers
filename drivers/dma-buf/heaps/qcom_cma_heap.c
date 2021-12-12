@@ -12,6 +12,7 @@
 #include <linux/cma.h>
 #include <linux/device.h>
 #include <linux/dma-buf.h>
+#include <linux/dma-direct.h>
 #include <linux/dma-heap.h>
 #include <linux/dma-map-ops.h>
 #include <linux/err.h>
@@ -30,10 +31,13 @@
 
 struct cma_heap {
 	struct cma *cma;
+	/* A no-map heap shares the reserved-memory device's coherent pool. */
+	struct device *coherent_dev;
+	phys_addr_t base;
+	u64 size;
 	/* max_align is in units of page_order, similar to CONFIG_CMA_ALIGNMENT */
 	u32 max_align;
 	bool uncached;
-	bool is_nomap;
 };
 
 struct dmabuf_cma_info {
@@ -50,10 +54,8 @@ static void cma_heap_free(struct qcom_sg_buffer *buffer)
 	info = container_of(buffer, struct dmabuf_cma_info, buf);
 	cma_heap = dma_heap_get_drvdata(buffer->heap);
 	if (info->cpu_addr) {
-		struct device *dev = dma_heap_get_dev(buffer->heap);
-
-		dma_free_attrs(dev, PAGE_ALIGN(buffer->len), info->cpu_addr,
-				info->handle, 0);
+		dma_free_wc(cma_heap->coherent_dev, buffer->len, info->cpu_addr,
+			    info->handle);
 	} else {
 		struct page *cma_pages = sg_page(buffer->sg_table.sgl);
 		unsigned long nr_pages = buffer->len >> PAGE_SHIFT;
@@ -64,21 +66,6 @@ static void cma_heap_free(struct qcom_sg_buffer *buffer)
 	/* free page list */
 	sg_free_table(&buffer->sg_table);
 	kfree(info);
-}
-
-static bool dmabuf_cma_is_nomap(struct device *dev)
-{
-	struct device_node *mem_region;
-	bool val = false;
-
-	mem_region = of_parse_phandle(dev->of_node, "memory-region", 0);
-	if (!mem_region)
-		goto err;
-
-	val = of_property_read_bool(mem_region, "no-map");
-err:
-	of_node_put(mem_region);
-	return val;
 }
 
 /* dmabuf heap CMA operations functions */
@@ -99,6 +86,8 @@ struct dma_buf *cma_heap_allocate(struct dma_heap *heap,
 	int ret = -ENOMEM;
 
 	cma_heap = dma_heap_get_drvdata(heap);
+	if (size > UINT_MAX || (cma_heap->coherent_dev && size > cma_heap->size))
+		return ERR_PTR(-ENOMEM);
 
 	info = kzalloc(sizeof(*info), GFP_KERNEL);
 	if (!info)
@@ -115,10 +104,10 @@ struct dma_buf *cma_heap_allocate(struct dma_heap *heap,
 	helper_buffer->uncached = cma_heap->uncached;
 	helper_buffer->free = cma_heap_free;
 
-	if (cma_heap->is_nomap) {
-		struct device *dev = dma_heap_get_dev(heap);
+	if (cma_heap->coherent_dev) {
+		struct device *dev = cma_heap->coherent_dev;
+		phys_addr_t phys;
 
-		dma_set_mask_and_coherent(dev, DMA_BIT_MASK(64));
 		info->cpu_addr = dma_alloc_wc(dev, size, &info->handle,
 					GFP_KERNEL);
 
@@ -126,7 +115,13 @@ struct dma_buf *cma_heap_allocate(struct dma_heap *heap,
 			dev_err(dev, "failed to allocate buffer\n");
 			goto free_info;
 		}
-		cma_pages = pfn_to_page(PFN_DOWN(info->handle));
+		phys = dma_to_phys(dev, info->handle);
+		if (!IS_ALIGNED(phys, PAGE_SIZE) || phys < cma_heap->base ||
+		    phys - cma_heap->base > cma_heap->size - size) {
+			ret = -ERANGE;
+			goto free_cma;
+		}
+		cma_pages = pfn_to_page(PFN_DOWN(phys));
 	} else {
 		cma_pages = cma_alloc(cma_heap->cma, nr_pages, align, false);
 		if (!cma_pages)
@@ -163,12 +158,16 @@ struct dma_buf *cma_heap_allocate(struct dma_heap *heap,
 	sg_set_page(helper_buffer->sg_table.sgl, cma_pages, size, 0);
 
 	helper_buffer->vmperm = mem_buf_vmperm_alloc(&helper_buffer->sg_table);
-	if (IS_ERR(helper_buffer->vmperm))
+	if (IS_ERR(helper_buffer->vmperm)) {
+		ret = PTR_ERR(helper_buffer->vmperm);
 		goto free_sgtable;
+	}
 
-	if (helper_buffer->uncached && !cma_heap->is_nomap) {
-		dma_map_sgtable(dma_heap_get_dev(heap), &helper_buffer->sg_table,
-				DMA_BIDIRECTIONAL, 0);
+	if (helper_buffer->uncached && !cma_heap->coherent_dev) {
+		ret = dma_map_sgtable(dma_heap_get_dev(heap), &helper_buffer->sg_table,
+				      DMA_BIDIRECTIONAL, 0);
+		if (ret)
+			goto vmperm_release;
 		dma_unmap_sgtable(dma_heap_get_dev(heap), &helper_buffer->sg_table,
 				  DMA_BIDIRECTIONAL, 0);
 	}
@@ -192,8 +191,8 @@ free_sgtable:
 	sg_free_table(&helper_buffer->sg_table);
 free_cma:
 	if (info->cpu_addr)
-		dma_free_attrs(dma_heap_get_dev(heap), size, info->cpu_addr,
-			info->handle, 0);
+		dma_free_wc(cma_heap->coherent_dev, size, info->cpu_addr,
+			    info->handle);
 	else
 		cma_release(cma_heap->cma, cma_pages, nr_pages);
 free_info:
@@ -211,11 +210,29 @@ static int __add_cma_heap(struct platform_heap *heap_data, void *data)
 	struct dma_heap_export_info exp_info;
 	struct dma_heap *heap;
 
+	if (heap_data->is_nomap) {
+#ifdef CONFIG_DMA_DECLARE_COHERENT
+		/* Do not publish a heap that could allocate from ordinary RAM. */
+		if (!heap_data->dev->dma_mem || !heap_data->size ||
+		    !heap_data->is_uncached)
+			return -EINVAL;
+#else
+		return -EOPNOTSUPP;
+#endif
+	} else if (!heap_data->dev->cma_area) {
+		return -EINVAL;
+	}
+
 	cma_heap = kzalloc(sizeof(*cma_heap), GFP_KERNEL);
 	if (!cma_heap)
 		return -ENOMEM;
 
 	cma_heap->cma = heap_data->dev->cma_area;
+	if (heap_data->is_nomap) {
+		cma_heap->coherent_dev = heap_data->dev;
+		cma_heap->base = heap_data->base;
+		cma_heap->size = heap_data->size;
+	}
 	cma_heap->max_align = CONFIG_CMA_ALIGNMENT;
 	if (heap_data->max_align)
 		cma_heap->max_align = heap_data->max_align;
@@ -233,16 +250,9 @@ static int __add_cma_heap(struct platform_heap *heap_data, void *data)
 		return ret;
 	}
 
-	if (cma_heap->uncached)
+	if (cma_heap->uncached && !cma_heap->coherent_dev)
 		dma_coerce_mask_and_coherent(dma_heap_get_dev(heap),
 					     DMA_BIT_MASK(64));
-
-	cma_heap->is_nomap = dmabuf_cma_is_nomap(heap_data->dev);
-
-#ifdef CONFIG_DMA_DECLARE_COHERENT
-	if (cma_heap->is_nomap && !dma_heap_get_dev(heap)->dma_mem)
-		dma_heap_get_dev(heap)->dma_mem = heap_data->dev->dma_mem;
-#endif
 
 	return 0;
 }
