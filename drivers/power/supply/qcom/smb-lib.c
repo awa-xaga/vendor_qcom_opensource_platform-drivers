@@ -2969,6 +2969,53 @@ static int smblib_get_prop_typec_mode(struct smb_charger *chg)
 }
 
 /*
+ * A CC transition can happen between the initial status read and Type-C IRQ
+ * setup during probe, leaving the cached status stale until another IRQ.
+ * Read the Type-C status registers directly for the analog audio switch so
+ * an attached headset is still detected after reboot.
+ */
+static int smblib_get_live_typec_mode(struct smb_charger *chg)
+{
+	u8 status[5];
+	int rc;
+
+	rc = smblib_multibyte_read(chg, TYPE_C_STATUS_1_REG, status,
+				   sizeof(status));
+	if (rc < 0) {
+		smblib_err(chg, "Couldn't read USB Type-C status rc=%d\n", rc);
+		return smblib_get_prop_typec_mode(chg);
+	}
+
+	if (status[3] & UFP_DFP_MODE_STATUS_BIT) {
+		switch (status[1] & DFP_TYPEC_MASK) {
+		case DFP_RA_RA_BIT:
+			return QTI_POWER_SUPPLY_TYPEC_SINK_AUDIO_ADAPTER;
+		case DFP_RD_RD_BIT:
+			return QTI_POWER_SUPPLY_TYPEC_SINK_DEBUG_ACCESSORY;
+		case DFP_RD_RA_VCONN_BIT:
+			return QTI_POWER_SUPPLY_TYPEC_SINK_POWERED_CABLE;
+		case DFP_RD_OPEN_BIT:
+			return QTI_POWER_SUPPLY_TYPEC_SINK;
+		default:
+			break;
+		}
+	} else {
+		switch (status[0]) {
+		case UFP_TYPEC_RDSTD_BIT:
+			return QTI_POWER_SUPPLY_TYPEC_SOURCE_DEFAULT;
+		case UFP_TYPEC_RD1P5_BIT:
+			return QTI_POWER_SUPPLY_TYPEC_SOURCE_MEDIUM;
+		case UFP_TYPEC_RD3P0_BIT:
+			return QTI_POWER_SUPPLY_TYPEC_SOURCE_HIGH;
+		default:
+			break;
+		}
+	}
+
+	return QTI_POWER_SUPPLY_TYPEC_NONE;
+}
+
+/*
  * Translate the QTI Type-C mode enum into the generic enum typec_accessory
  * space used by the FSA4480 analog audio switch.  The SMB5 driver provides
  * the same mapping; SMB2 (PMI8998) needs it here so that the shared FSA4480
@@ -2982,7 +3029,7 @@ int smblib_get_usb_prop_typec_accessory_mode(struct smb_charger *chg,
 		return 0;
 	}
 
-	switch (smblib_get_prop_typec_mode(chg)) {
+	switch (smblib_get_live_typec_mode(chg)) {
 	case QTI_POWER_SUPPLY_TYPEC_NONE:
 		*val = TYPEC_ACCESSORY_NONE;
 		break;
