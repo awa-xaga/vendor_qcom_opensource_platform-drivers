@@ -2085,17 +2085,6 @@ static const struct rproc_hexagon_res msm8974_mss = {
 		},
 		{}
 	},
-	.fallback_proxy_supply = (struct qcom_mss_reg_res[]) {
-		{
-			.supply = "cx",
-			.uA = 100000,
-		},
-		{
-			.supply = "pll",
-			.uA = 100000,
-		},
-		{}
-	},
 	.active_supply = (struct qcom_mss_reg_res[]) {
 		{
 			.supply = "mss",
@@ -2126,7 +2115,7 @@ static const struct rproc_hexagon_res msm8974_mss = {
 };
 
 static const struct of_device_id q6v5_of_match[] = {
-	{ .compatible = qcom,q6v5-pil", .data = &msm8916_mss},
+	{ .compatible = "qcom,q6v5-pil", .data = &msm8916_mss},
 	{ .compatible = "qcom,msm8916-mss-pil", .data = &msm8916_mss},
 	{ .compatible = "qcom,msm8974-mss-pil", .data = &msm8974_mss},
 	{ .compatible = "qcom,msm8996-mss-pil", .data = &msm8996_mss},
