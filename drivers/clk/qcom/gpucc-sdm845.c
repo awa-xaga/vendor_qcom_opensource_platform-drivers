@@ -485,27 +485,13 @@ static struct clk_branch gpu_cc_gx_vsense_clk = {
 	},
 };
 
-static struct gdsc gpu_cx_gdsc = {
-	.gdscr = 0x106c,
-	.gds_hw_ctrl = 0x1540,
-	.clk_dis_wait_val = 0x8,
-	.pd = {
-		.name = "gpu_cx_gdsc",
-	},
-	.pwrsts = PWRSTS_OFF_ON,
-	.flags = VOTABLE,
-};
-
-static struct gdsc gpu_gx_gdsc = {
-	.gdscr = 0x100c,
-	.clamp_io_ctrl = 0x1508,
-	.pd = {
-		.name = "gpu_gx_gdsc",
-		.power_on = gdsc_gx_do_nothing_enable,
-	},
-	.pwrsts = PWRSTS_OFF_ON,
-	.flags = CLAMP_IO | AON_RESET | POLL_CFG_GDSCR,
-};
+/*
+ * The SDM845 GPU CX/GX GDSCs are described as standalone "qcom,gdsc"
+ * regulator nodes in the board DT (the 4.19 hardware baseline and the
+ * downstream KGSL driver expect vddcx-supply/vdd-supply).  Do not also
+ * register them as power domains here: the KGSL driver drives those rails
+ * directly and two owners would fight over the same GDSCR.
+ */
 
 static struct clk_regmap *gpu_cc_sdm845_clocks[] = {
 	[GPU_CC_ACD_AHB_CLK] = &gpu_cc_acd_ahb_clk.clkr,
@@ -546,19 +532,12 @@ static const struct regmap_config gpu_cc_sdm845_regmap_config = {
 	.fast_io	= true,
 };
 
-static struct gdsc *gpu_cc_sdm845_gdscs[] = {
-	[GPU_CX_GDSC] = &gpu_cx_gdsc,
-	[GPU_GX_GDSC] = &gpu_gx_gdsc,
-};
-
 static struct qcom_cc_desc gpu_cc_sdm845_desc = {
 	.config = &gpu_cc_sdm845_regmap_config,
 	.clks = gpu_cc_sdm845_clocks,
 	.num_clks = ARRAY_SIZE(gpu_cc_sdm845_clocks),
 	.resets = gpu_cc_sdm845_resets,
 	.num_resets = ARRAY_SIZE(gpu_cc_sdm845_resets),
-	.gdscs = gpu_cc_sdm845_gdscs,
-	.num_gdscs = ARRAY_SIZE(gpu_cc_sdm845_gdscs),
 	.clk_regulators = gpu_cc_sdm845_regulators,
 	.num_clk_regulators = ARRAY_SIZE(gpu_cc_sdm845_regulators),
 };
