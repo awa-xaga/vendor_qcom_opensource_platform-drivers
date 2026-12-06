@@ -87,4 +87,17 @@ menuconfig DMABUF_SYSFS_STATS
 
 source "drivers/dma-buf/heaps/Kconfig"
 
+config ION_LEGACY_COMPAT
+	tristate "Legacy SDM845 ION userspace ABI over DMA-BUF heaps"
+	depends on DMA_SHARED_BUFFER && DMABUF_HEAPS
+	help
+	  Provide the legacy /dev/ion userspace interface used by SDM845
+	  vendor userspace on top of the DMA-BUF heaps.  The ION ioctl
+	  structures and heap IDs match the SDM845 4.19 vendor kernel; each
+	  allocation is a real DMA-BUF heap allocation.  Protected heaps are
+	  only advertised when a matching secure DMA-BUF heap exists.
+
+	  Say M here if you are building a kernel for an SDM845 device with
+	  legacy vendor userspace.
+
 endmenu
