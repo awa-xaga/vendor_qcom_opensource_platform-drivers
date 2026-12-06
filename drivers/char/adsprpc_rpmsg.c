@@ -53,11 +53,11 @@ static inline int get_cid_from_rpdev(struct rpmsg_device *rpdev)
 	if (err)
 		label = rpdev->dev.parent->of_node->name;
 
-	if (!strcmp(label, "cdsp"))
+	if (!strcmp(label, "cdsp") || !strcmp(label, "turing"))
 		cid = CDSP_DOMAIN_ID;
-	else if (!strcmp(label, "adsp"))
+	else if (!strcmp(label, "adsp") || !strcmp(label, "lpass"))
 		cid = ADSP_DOMAIN_ID;
-	else if (!strcmp(label, "slpi"))
+	else if (!strcmp(label, "slpi") || !strcmp(label, "dsps"))
 		cid = SDSP_DOMAIN_ID;
 	else if (!strcmp(label, "mdsp") || !strcmp(label, "modem"))
 		cid = MDSP_DOMAIN_ID;
