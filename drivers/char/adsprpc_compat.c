@@ -58,6 +58,23 @@
 #define COMPAT_FASTRPC_IOCTL_DSPSIGNAL_CANCEL_WAIT \
 		_IOWR('R', 27, struct fastrpc_ioctl_dspsignal_cancel_wait)
 
+/* Legacy (4.19) SDM845 FastRPC commands. */
+#define COMPAT_FASTRPC_IOCTL_GETPERF \
+		_IOWR('R', 9, struct compat_fastrpc_ioctl_perf)
+#define COMPAT_FASTRPC_IOCTL_GET_DSP_INFO_LEGACY \
+		_IOWR('R', 16, struct compat_fastrpc_ioctl_dsp_capabilities)
+
+struct compat_fastrpc_ioctl_perf {
+	compat_uptr_t data;
+	compat_int_t numkeys;
+	compat_uptr_t keys;
+};
+
+struct compat_fastrpc_ioctl_dsp_capabilities {
+	compat_uint_t domain;
+	compat_uint_t dsp_attributes[LEGACY_FASTRPC_MAX_DSP_ATTRIBUTES];
+};
+
 struct compat_remote_buf {
 	compat_uptr_t pv;	/* buffer pointer */
 	compat_size_t len;	/* length of buffer */
@@ -863,6 +880,40 @@ bail:
 	return err;
 }
 
+static int compat_fastrpc_getperf(struct file *filp, unsigned long arg)
+{
+	struct compat_fastrpc_ioctl_perf __user *perf32;
+	struct fastrpc_file *fl = filp->private_data;
+	struct fastrpc_ioctl_perf_legacy perf;
+	compat_uptr_t p;
+	compat_int_t n;
+	int err = 0;
+
+	perf32 = compat_ptr(arg);
+	memset(&perf, 0, sizeof(perf));
+
+	err = get_user(p, &perf32->data);
+	if (err)
+		return -EFAULT;
+	perf.data = p;
+	err = get_user(n, &perf32->numkeys);
+	if (err)
+		return -EFAULT;
+	perf.numkeys = n;
+	err = get_user(p, &perf32->keys);
+	if (err)
+		return -EFAULT;
+	perf.keys = p;
+
+	err = fastrpc_getperf_legacy(&perf, fl);
+	if (err)
+		return err;
+
+	n = perf.numkeys;
+	err = put_user(n, &perf32->numkeys);
+	return err;
+}
+
 static inline long compat_fastrpc_mmap_device_ioctl(struct fastrpc_file *fl,
 		unsigned int cmd, unsigned long arg)
 {
@@ -1176,6 +1227,21 @@ long compat_fastrpc_device_ioctl(struct file *filp, unsigned int cmd,
 	case COMPAT_FASTRPC_IOCTL_GET_DSP_INFO:
 	{
 		return compat_fastrpc_get_dsp_info(fl, arg);
+	}
+	case COMPAT_FASTRPC_IOCTL_GETPERF:
+	{
+		return compat_fastrpc_getperf(filp, arg);
+	}
+	case COMPAT_FASTRPC_IOCTL_GET_DSP_INFO_LEGACY:
+	{
+		/*
+		 * The 32-bit and 64-bit layouts are identical (domain plus
+		 * seven u32 attributes), so the native handler can consume the
+		 * compat argument directly.
+		 */
+		return filp->f_op->unlocked_ioctl(filp,
+			FASTRPC_IOCTL_GET_DSP_INFO_LEGACY,
+			(unsigned long)compat_ptr(arg));
 	}
 	case COMPAT_FASTRPC_IOCTL_MEM_MAP:
 		fallthrough;

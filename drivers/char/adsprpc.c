@@ -273,6 +273,55 @@ enum fastrpc_hibernation_state {
 
 #define IS_ASYNC_FASTRPC_AVAILABLE (1)
 
+/*
+ * Legacy (4.19) GETPERF reports cumulative counters per calling thread.  The
+ * 5.15 driver keeps counters per invoke context instead, so aggregate them
+ * into a per-pid record that the legacy ioctl can return.
+ */
+struct fastrpc_legacy_perf_rec {
+	struct hlist_node hn;
+	int pid;
+	struct fastrpc_perf perf;
+};
+
+static void fastrpc_legacy_perf_accumulate(struct fastrpc_file *fl,
+					   struct fastrpc_perf *perf, int pid)
+{
+	struct fastrpc_legacy_perf_rec *rec = NULL;
+	bool found = false;
+
+	if (!perf)
+		return;
+
+	mutex_lock(&fl->perf_mutex);
+	hlist_for_each_entry(rec, &fl->perf, hn) {
+		if (rec->pid == pid) {
+			found = true;
+			break;
+		}
+	}
+	if (!found) {
+		rec = kzalloc(sizeof(*rec), GFP_KERNEL);
+		if (!rec) {
+			mutex_unlock(&fl->perf_mutex);
+			return;
+		}
+		rec->pid = pid;
+		hlist_add_head(&rec->hn, &fl->perf);
+	}
+	rec->perf.count += perf->count;
+	rec->perf.flush += perf->flush;
+	rec->perf.map += perf->map;
+	rec->perf.copy += perf->copy;
+	rec->perf.link += perf->link;
+	rec->perf.getargs += perf->getargs;
+	rec->perf.putargs += perf->putargs;
+	rec->perf.invargs += perf->invargs;
+	rec->perf.invoke += perf->invoke;
+	rec->perf.tid = pid;
+	mutex_unlock(&fl->perf_mutex);
+}
+
 /* Use the second definition to enable additional dspsignal debug logging */
 #define DSPSIGNAL_VERBOSE(x, ...)
 /*#define DSPSIGNAL_VERBOSE ADSPRPC_INFO*/
@@ -2023,8 +2072,14 @@ static void context_free(struct smq_invoke_ctx *ctx)
 	ctx->lrpra = NULL;
 	ctx->magic = 0;
 	ctx->ctxid = 0;
-	if (ctx->fl->profile)
+	if (ctx->fl->profile && ctx->perf) {
+		/*
+		 * Preserve the counters for the legacy GETPERF ioctl before
+		 * the per-invoke context is freed.
+		 */
+		fastrpc_legacy_perf_accumulate(ctx->fl, ctx->perf, ctx->pid);
 		kfree(ctx->perf);
+	}
 
 	trace_fastrpc_context_free((uint64_t)ctx,
 		ctx->msg.invoke.header.ctx, ctx->handle, ctx->sc);
@@ -5967,6 +6022,19 @@ skip_dump_wait:
 bail:
 	for (i = 0; i < (DSPSIGNAL_NUM_SIGNALS / DSPSIGNAL_GROUP_SIZE); i++)
 		kfree(fl->signal_groups[i]);
+	{
+		struct fastrpc_legacy_perf_rec *rec = NULL;
+
+		mutex_lock(&fl->perf_mutex);
+		while (!hlist_empty(&fl->perf)) {
+			rec = hlist_entry(fl->perf.first,
+					  struct fastrpc_legacy_perf_rec, hn);
+			hlist_del_init(&rec->hn);
+			kfree(rec);
+		}
+		mutex_unlock(&fl->perf_mutex);
+	}
+	mutex_destroy(&fl->perf_mutex);
 	mutex_destroy(&fl->signal_create_mutex);
 	mutex_destroy(&fl->map_mutex);
 	mutex_destroy(&fl->internal_map_mutex);
@@ -6381,6 +6449,8 @@ static int fastrpc_device_open(struct inode *inode, struct file *filp)
 	fl->sharedbuf_info.buf_fd = -1;
 	mutex_init(&fl->internal_map_mutex);
 	mutex_init(&fl->map_mutex);
+	INIT_HLIST_HEAD(&fl->perf);
+	mutex_init(&fl->perf_mutex);
 	spin_lock_irqsave(&me->hlock, irq_flags);
 	hlist_add_head(&fl->hn, &me->drivers);
 	spin_unlock_irqrestore(&me->hlock, irq_flags);
@@ -6834,6 +6904,145 @@ int fastrpc_control(struct fastrpc_ioctl_control *cp,
 			goto bail;
 		}
 	}
+bail:
+	return err;
+}
+
+/*
+ * Legacy (4.19) GETPERF support.  Returns the legacy key list and the
+ * cumulative counters for the calling thread.  The ioctl wrapper does the
+ * user copies; the compat path reuses this core with a converted struct.
+ */
+int fastrpc_getperf_legacy(struct fastrpc_ioctl_perf_legacy *ioctl_perf,
+			   struct fastrpc_file *fl)
+{
+	static const char legacy_perf_keys[] =
+		"count:flush:map:copy:rpmsg:getargs:putargs:invalidate:invoke";
+	int err = 0;
+
+	ioctl_perf->numkeys = LEGACY_FASTRPC_PERF_KEY_MAX;
+	if (ioctl_perf->keys) {
+		K_COPY_TO_USER(err, 0, (void *)ioctl_perf->keys,
+			legacy_perf_keys, sizeof(legacy_perf_keys));
+		if (err) {
+			err = -EFAULT;
+			goto bail;
+		}
+	}
+	if (ioctl_perf->data) {
+		struct fastrpc_legacy_perf_rec *rec = NULL;
+		struct fastrpc_perf perf;
+		bool have = false;
+
+		mutex_lock(&fl->perf_mutex);
+		hlist_for_each_entry(rec, &fl->perf, hn) {
+			if (rec->pid == current->pid) {
+				perf = rec->perf;
+				have = true;
+				break;
+			}
+		}
+		mutex_unlock(&fl->perf_mutex);
+		if (have) {
+			K_COPY_TO_USER(err, 0, (void *)ioctl_perf->data,
+				&perf, sizeof(perf));
+			if (err) {
+				err = -EFAULT;
+				goto bail;
+			}
+		}
+	}
+bail:
+	return err;
+}
+
+static int fastrpc_getperf_legacy_ioctl(
+		void *param, struct fastrpc_file *fl)
+{
+	struct fastrpc_ioctl_perf_legacy ioctl_perf;
+	int err = 0;
+
+	K_COPY_FROM_USER(err, 0, &ioctl_perf, param, sizeof(ioctl_perf));
+	if (err) {
+		err = -EFAULT;
+		goto bail;
+	}
+	err = fastrpc_getperf_legacy(&ioctl_perf, fl);
+	if (err)
+		goto bail;
+	K_COPY_TO_USER(err, 0, param, &ioctl_perf, sizeof(ioctl_perf));
+	if (err)
+		err = -EFAULT;
+bail:
+	return err;
+}
+
+/*
+ * Legacy (4.19) GET_DSP_INFO support.  Reports the domain support flag and
+ * six DSP-provided capability words, as the stock vendor libadsprpc.so
+ * expects.  A dedicated cache is kept so the 5.15 per-attribute capability
+ * path is not affected.
+ */
+static uint32_t gcinfo_legacy_cap[NUM_CHANNELS]
+				[LEGACY_FASTRPC_MAX_DSP_ATTRIBUTES];
+static uint32_t gcinfo_legacy_cached[NUM_CHANNELS];
+
+static int fastrpc_get_dsp_info_legacy(
+		struct fastrpc_ioctl_dsp_capabilities_legacy *dsp_cap,
+		void *param, struct fastrpc_file *fl)
+{
+	int err = 0;
+	uint32_t domain;
+
+	K_COPY_FROM_USER(err, 0, dsp_cap, param, sizeof(*dsp_cap));
+	if (err) {
+		err = -EFAULT;
+		goto bail;
+	}
+	VERIFY(err, dsp_cap->domain < NUM_CHANNELS);
+	if (err) {
+		err = -ECHRNG;
+		goto bail;
+	}
+	domain = dsp_cap->domain;
+
+	/*
+	 * 4.19 only reports ADSP, SLPI and CDSP as FastRPC-capable; the modem
+	 * (and the unused gpdsp domains) are answered with -ENOTCONN.  The
+	 * 5.15 helper returns success for MDSP without doing anything, so the
+	 * domain check has to happen here.
+	 */
+	switch (domain) {
+	case ADSP_DOMAIN_ID:
+	case SDSP_DOMAIN_ID:
+	case CDSP_DOMAIN_ID:
+		break;
+	default:
+		err = -ENOTCONN;
+		goto bail;
+	}
+
+	if (!gcinfo_legacy_cached[domain]) {
+		err = fastrpc_get_info_from_dsp(fl,
+				gcinfo_legacy_cap[domain],
+				LEGACY_FASTRPC_MAX_DSP_ATTRIBUTES - 1,
+				domain);
+		if (err)
+			goto bail;
+		/*
+		 * fastrpc_get_info_from_dsp() leaves attribute 0 at 0; the
+		 * 4.19 ABI reports the kernel's domain-support flag there, and
+		 * success here means the channel is up.
+		 */
+		gcinfo_legacy_cap[domain][0] = 1;
+		gcinfo_legacy_cached[domain] = 1;
+	}
+
+	memcpy(dsp_cap->dsp_attributes, gcinfo_legacy_cap[domain],
+		sizeof(dsp_cap->dsp_attributes));
+	K_COPY_TO_USER(err, 0, param, dsp_cap, sizeof(*dsp_cap));
+	if (err)
+		err = -EFAULT;
 bail:
 	return err;
 }
@@ -7404,6 +7613,16 @@ static long fastrpc_device_ioctl(struct file *file, unsigned int ioctl_num,
 	case FASTRPC_IOCTL_GET_DSP_INFO:
 		err = fastrpc_get_dsp_info(&p.cap, param, fl);
 		break;
+	case FASTRPC_IOCTL_GETPERF_LEGACY: {
+		err = fastrpc_getperf_legacy_ioctl(param, fl);
+		break;
+	}
+	case FASTRPC_IOCTL_GET_DSP_INFO_LEGACY: {
+		struct fastrpc_ioctl_dsp_capabilities_legacy dsp_cap_legacy;
+
+		err = fastrpc_get_dsp_info_legacy(&dsp_cap_legacy, param, fl);
+		break;
+	}
 	case FASTRPC_IOCTL_MEM_MAP:
 		fallthrough;
 	case FASTRPC_IOCTL_MEM_UNMAP:

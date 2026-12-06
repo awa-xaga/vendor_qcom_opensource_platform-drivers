@@ -46,6 +46,33 @@
 #define DEVICE_NAME      "adsprpc-smd"
 #define DEVICE_NAME_SECURE "adsprpc-smd-secure"
 
+/*
+ * Legacy SDM845 (4.19) FastRPC UAPI.
+ *
+ * The prebuilt Android 10/11 vendor libadsprpc.so still issues the 4.19
+ * command numbers and structure layouts below.  They are kept independent of
+ * the 5.15 driver ABI (~FASTRPC_IOCTL_GET_DSP_INFO uses a different command
+ * and structure) so the stock vendor userspace keeps working unchanged.
+ */
+#define LEGACY_FASTRPC_MAX_DSP_ATTRIBUTES	(7)
+#define LEGACY_FASTRPC_PERF_KEY_MAX		(9)
+
+struct fastrpc_ioctl_perf_legacy {
+	uintptr_t data;
+	uint32_t numkeys;
+	uintptr_t keys;
+};
+
+struct fastrpc_ioctl_dsp_capabilities_legacy {
+	uint32_t domain;
+	uint32_t dsp_attributes[LEGACY_FASTRPC_MAX_DSP_ATTRIBUTES];
+};
+
+#define FASTRPC_IOCTL_GETPERF_LEGACY \
+		_IOWR('R', 9, struct fastrpc_ioctl_perf_legacy)
+#define FASTRPC_IOCTL_GET_DSP_INFO_LEGACY \
+		_IOWR('R', 16, struct fastrpc_ioctl_dsp_capabilities_legacy)
+
 #define AUDIO_PDR_ADSP_DTSI_PROPERTY_NAME        "qcom,fastrpc-adsp-audio-pdr"
 #define AUDIO_PDR_SERVICE_LOCATION_CLIENT_NAME   "audio_pdr_adsprpc"
 #define AUDIO_PDR_ADSP_SERVICE_NAME              "avs/audio"
@@ -1142,6 +1169,9 @@ struct fastrpc_file {
 	int qos_request;
 	struct mutex map_mutex;
 	struct mutex internal_map_mutex;
+	/* Per-pid counters for the legacy (4.19) GETPERF ioctl */
+	struct hlist_head perf;
+	struct mutex perf_mutex;
 	/* Identifies the device (MINOR_NUM_DEV / MINOR_NUM_SECURE_DEV) */
 	int dev_minor;
 	char *debug_buf;
@@ -1257,6 +1287,9 @@ int fastrpc_setmode(unsigned long ioctl_param,
 int fastrpc_get_info_from_kernel(
 		struct fastrpc_ioctl_capability *cap,
 		struct fastrpc_file *fl);
+
+int fastrpc_getperf_legacy(struct fastrpc_ioctl_perf_legacy *ioctl_perf,
+			   struct fastrpc_file *fl);
 
 int fastrpc_dspsignal_signal(struct fastrpc_file *fl,
 			     struct fastrpc_ioctl_dspsignal_signal *sig);
