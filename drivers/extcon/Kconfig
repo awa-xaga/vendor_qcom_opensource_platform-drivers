@@ -205,4 +205,12 @@ config EXTCON_KTM5030
 	  Say Y here to enable support for USB pin
 	  assignment D by KINET KTM5030 CC logic chip.
 
+config TRI_STATE_KEY
+	tristate "OnePlus tri-state (alert slider) key support"
+	depends on OF && GPIOLIB && PINCTRL
+	help
+	  Say Y here to enable the OnePlus tri-state alert-slider key.  The
+	  driver exposes the three slider positions over extcon, as used by
+	  OnePlus SDM845 boards.
+
 endif

@@ -1,4 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0
 /*
+ * OnePlus tri-state (alert slider) key driver.
+ *
+ * Imported from the SDM845 4.19 OnePlus tree
+ * (drivers/extcon/tri_state_key.c, fd0476c96a3b) and adapted to the
+ * msm-5.15 extcon, pinctrl and timer APIs.  The original licence and
+ * behaviour are preserved; the only functional changes are the SMEM
+ * hw-version helper (the OnePlus project_info driver is not part of
+ * this baseline) and the timer_setup() conversion.
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License version 2 as
@@ -16,9 +25,11 @@
 #include <linux/gpio_keys.h>
 #include <linux/of_platform.h>
 #include <linux/of_gpio.h>
+#include <linux/pinctrl/consumer.h>
 #include "extcon.h"
 
 #include <linux/extcon.h>
+#include <linux/extcon-provider.h>
 #include <linux/workqueue.h>
 #include <linux/interrupt.h>
 #include <linux/uaccess.h>
@@ -27,7 +38,36 @@
 
 #include <linux/timer.h>
 #include <linux/delay.h>
-#include <linux/project_info.h>
+#include <linux/soc/qcom/smem.h>
+
+/*
+ * The OnePlus bootloader publishes the board identity in SMEM item 136.
+ * This is the subset of drivers/soc/qcom/project_info.c (SDM845 4.19
+ * tree, fd0476c96a3b) that the alert-slider driver consumes: the PCB
+ * hw_version selects the two-key variant used by late boards.
+ */
+#define SMEM_PROJECT_INFO	136
+
+struct project_info {
+	char project_name[8];
+	char project_codename[20];
+	char reservename[12];
+	u32 prj_version;
+	u32 hw_version;
+};
+
+static u32 get_hw_version(void)
+{
+	struct project_info *desc;
+	size_t size;
+
+	desc = qcom_smem_get(QCOM_SMEM_HOST_ANY, SMEM_PROJECT_INFO, &size);
+	if (IS_ERR_OR_NULL(desc)) {
+		pr_err("tri-state-key: project_info read failed\n");
+		return 0;
+	}
+	return desc->hw_version;
+}
 
 #define DRV_NAME	"tri-state-key"
 
@@ -298,8 +338,7 @@ static int tristate_dev_probe(struct platform_device *pdev)
 
 	INIT_WORK(&extcon_data->work, extcon_dev_work);
 
-	__init_timer(&extcon_data->s_timer, timer_handle, 0);
-	//extcon_data->s_timer.function = &timer_handle;
+	timer_setup(&extcon_data->s_timer, timer_handle, 0);
 	extcon_data->s_timer.expires = jiffies + 5*HZ;
 
 	add_timer(&extcon_data->s_timer);
@@ -330,7 +369,7 @@ static int tristate_dev_remove(struct platform_device *pdev)
 	gpio_free(extcon_data->key1_gpio);
 	gpio_free(extcon_data->key2_gpio);
 	gpio_free(extcon_data->key3_gpio);
-	extcon_dev_unregister(extcon_data->edev);
+	devm_extcon_dev_unregister(extcon_data->dev, extcon_data->edev);
 	kfree(extcon_data);
 
 	return 0;
