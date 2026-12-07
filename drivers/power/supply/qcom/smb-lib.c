@@ -19,6 +19,7 @@
 #include "step-chg-jeita.h"
 #include "storm-watch.h"
 #include "smb2-iio.h"
+#include <linux/power/oem_external_fg.h>
 
 #define smblib_err(chg, fmt, ...)		\
 	pr_err("%s: %s: " fmt, chg->name,	\
@@ -33,6 +34,14 @@
 			pr_debug("%s: %s: " fmt, chg->name,	\
 				__func__, ##__VA_ARGS__);	\
 	} while (0)
+
+/*
+ * OnePlus charger plumbing.  The external TI bq27541 gauge and the (not yet
+ * ported) OnePlus fastchg stack reach the SMB2 charger through these
+ * helpers.  The single charger instance is published here at the end of
+ * smblib_init(), mirroring the 4.19 tree.
+ */
+struct smb_charger *g_chg;
 
 static bool is_secure(struct smb_charger *chg, int addr)
 {
@@ -3490,6 +3499,15 @@ irqreturn_t smblib_handle_chg_state_change(int irq, void *data)
 	}
 
 	stat = stat & BATTERY_CHARGER_STATUS_MASK;
+
+	/*
+	 * OnePlus: the external bq27541 gauge asks the charger whether the
+	 * charge is finished (get_oem_charge_done_status()).  Track the SMB2
+	 * terminal states here so the answer follows the real hardware state
+	 * instead of the never-updated 4.19 ->chg_done flag.
+	 */
+	chg->chg_done = (stat == TERMINATE_CHARGE || stat == INHIBIT_CHARGE);
+
 	power_supply_changed(chg->batt_psy);
 	return IRQ_HANDLED;
 }
@@ -5540,6 +5558,8 @@ int smblib_init(struct smb_charger *chg)
 		return -EINVAL;
 	}
 
+	g_chg = chg;
+
 	return rc;
 }
 
@@ -5574,5 +5594,159 @@ int smblib_deinit(struct smb_charger *chg)
 
 	smblib_iio_deinit(chg);
 
+	g_chg = NULL;
+
 	return 0;
 }
+
+/*
+ * OnePlus external fuel-gauge / fastchg helpers.
+ *
+ * These are imported from the SDM845 4.19 smb-lib.c.  The bq27541 gauge is a
+ * separate module, so the entry points it consumes are exported GPL symbols.
+ * Two 4.19 details are deliberately adapted:
+ *
+ *  - The 4.19 ->chg_done flag was never set by the 5.15 (or even the 4.19)
+ *    charge-state machine, and ->recharge_status only existed in the OnePlus
+ *    heartbeat.  The SMB2 state IRQ now drives ->chg_done directly, so
+ *    get_oem_charge_done_status() reflects the real TERMINATE/INHIBIT state.
+ *
+ *  - The 4.19 SOC backup encoded soc*2 in bits[7:1] and then used bit 7 as a
+ *    validity flag, corrupting the value for soc < 64, and read the flag from
+ *    the PM8998 PON regmap while writing the data to PMI8998.  The rewrite
+ *    keeps the same PMI8998 PON register (0x88D, reachable through
+ *    chg->regmap) but uses one self-consistent layout: bits[6:0] carry the
+ *    SOC and bit 7 is the valid flag.
+ */
+#define SOC_DATA_REG_0	0x88D
+#define SOC_VALID_BIT	BIT(7)
+#define SOC_VALUE_MASK	GENMASK(6, 0)
+
+static struct external_battery_gauge *bq27541_info;
+
+int get_charging_status(void)
+{
+	union power_supply_propval pval = {0, };
+	int rc;
+
+	if (!g_chg)
+		return POWER_SUPPLY_STATUS_DISCHARGING;
+
+	rc = smblib_get_prop_batt_status(g_chg, &pval);
+	if (rc)
+		return POWER_SUPPLY_STATUS_UNKNOWN;
+
+	return pval.intval;
+}
+EXPORT_SYMBOL_GPL(get_charging_status);
+
+bool get_oem_charge_done_status(void)
+{
+	if (!g_chg)
+		return false;
+
+	return g_chg->chg_done;
+}
+EXPORT_SYMBOL_GPL(get_oem_charge_done_status);
+
+/*
+ * The 5.15 charger only exposes the two JEITA soft-limit bits.  Map them onto
+ * the (much finer) 4.19 OnePlus temperature regions: a hot soft limit is
+ * reported as WARM and a cold soft limit as LITTLE_COLD, everything else as
+ * NORMAL.  The external gauge only uses the region to decide whether a full
+ * charge is plausible, so this coarse mapping is sufficient.
+ */
+int fuelgauge_battery_temp_region_get(void)
+{
+	if (!g_chg)
+		return BATT_TEMP_NORMAL;
+
+	if (g_chg->jeita_status & BAT_TEMP_STATUS_HOT_SOFT_LIMIT_BIT)
+		return BATT_TEMP_WARM;
+
+	if (g_chg->jeita_status & BAT_TEMP_STATUS_COLD_SOFT_LIMIT_BIT)
+		return BATT_TEMP_LITTLE_COLD;
+
+	return BATT_TEMP_NORMAL;
+}
+EXPORT_SYMBOL_GPL(fuelgauge_battery_temp_region_get);
+
+int load_soc(void)
+{
+	u8 val;
+	int rc;
+
+	if (!g_chg)
+		return -EINVAL;
+
+	rc = smblib_read(g_chg, SOC_DATA_REG_0, &val);
+	if (rc < 0)
+		return -EINVAL;
+
+	if (!(val & SOC_VALID_BIT))
+		return -EINVAL;
+
+	val &= SOC_VALUE_MASK;
+	if (val > 100)
+		return -EINVAL;
+
+	return val;
+}
+EXPORT_SYMBOL_GPL(load_soc);
+
+void backup_soc_ex(int soc)
+{
+	int rc;
+
+	if (!g_chg)
+		return;
+
+	if (soc < 0 || soc > 100) {
+		rc = smblib_masked_write(g_chg, SOC_DATA_REG_0, 0xFF, 0);
+		if (rc < 0)
+			smblib_err(g_chg,
+				"failed to invalidate backup SOC rc=%d\n", rc);
+		return;
+	}
+
+	rc = smblib_masked_write(g_chg, SOC_DATA_REG_0, 0xFF,
+			SOC_VALID_BIT | (soc & SOC_VALUE_MASK));
+	if (rc < 0)
+		smblib_err(g_chg, "failed to backup SOC rc=%d\n", rc);
+}
+EXPORT_SYMBOL_GPL(backup_soc_ex);
+
+void clean_backup_soc_ex(void)
+{
+	int rc;
+
+	if (!g_chg)
+		return;
+
+	rc = smblib_masked_write(g_chg, SOC_DATA_REG_0, 0xFF, 0);
+	if (rc < 0)
+		smblib_err(g_chg, "failed to clean backup SOC rc=%d\n", rc);
+}
+EXPORT_SYMBOL_GPL(clean_backup_soc_ex);
+
+/*
+ * The 4.19 fastchg stack looked the bq27541 up through this registry.  The
+ * fastchg driver itself is not ported yet (it still depends on unimplemented
+ * 4.19 SMB2 power-path APIs), so only the registry is provided here; the
+ * OnePlus fastchg port will become the reader.
+ */
+void bq27541_information_register(struct external_battery_gauge *fast_chg)
+{
+	if (bq27541_info)
+		pr_err("multiple bq27541 information register\n");
+
+	bq27541_info = fast_chg;
+}
+EXPORT_SYMBOL_GPL(bq27541_information_register);
+
+void bq27541_information_unregister(struct external_battery_gauge *fast_chg)
+{
+	if (bq27541_info == fast_chg)
+		bq27541_info = NULL;
+}
+EXPORT_SYMBOL_GPL(bq27541_information_unregister);

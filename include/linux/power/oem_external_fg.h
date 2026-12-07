@@ -1,7 +1,23 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/*
+ * OnePlus external fuel-gauge interface.
+ *
+ * Imported from the SDM845 4.19 OnePlus tree
+ * (include/linux/power/oem_external_fg.h).  The structure layouts, the
+ * temperature-region/battery-status enums and the function names are
+ * unchanged so the 4.19 external-gauge drivers and the charger stack keep
+ * the same contract.  The 5.15 adaptation only replaces the 4.19
+ * <linux/input/qpnp-power-on.h> include path dependency with a forward
+ * declaration, because the reminder of the header never dereferences the
+ * structure.
+ */
 #ifndef	__OEM_EXTERNAL_FG_H__
 #define __OEM_EXTERNAL_FG_H__
+
+#include <linux/types.h>
 #include <linux/regmap.h>
-#include <linux/input/qpnp-power-on.h>
+
+struct qpnp_pon;
 
 enum {
 	ADAPTER_FW_UPDATE_NONE,
@@ -23,6 +39,7 @@ struct op_adapter_chip {
 	bool	adapter_update_ing;
 	struct op_adapter_operations	*vops;
 };
+
 struct op_adapter_operations {
 	bool (*adapter_update)(struct op_adapter_chip *chip,
 			unsigned long tx_pin, unsigned long rx_pin);
@@ -89,6 +106,7 @@ enum temp_region_type {
 	BATT_TEMP_HOT,
 	BATT_TEMP_INVALID,
 };
+
 enum ffc_step {
 	FFC_DEFAULT = 0,
 	FFC_FAST,
@@ -106,6 +124,7 @@ enum batt_status_type {
 	BATT_STATUS_INVALID_v1 = BATT_STATUS_REMOVED,
 	BATT_STATUS_INVALID
 };
+
 void op_pm8998_regmap_register(struct qpnp_pon *pon);
 
 void regsister_notify_usb_enumeration_status(

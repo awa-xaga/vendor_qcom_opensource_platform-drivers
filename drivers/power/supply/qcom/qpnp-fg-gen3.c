@@ -16,11 +16,34 @@
 #include <linux/qpnp/qpnp-revid.h>
 #include <linux/qpnp/qpnp-misc.h>
 #include <dt-bindings/iio/qti_power_supply_iio.h>
+#include <linux/power/oem_external_fg.h>
 #include "battery-profile-loader.h"
 #include "fg-core.h"
 #include "fg-reg.h"
 
 #define FG_GEN3_DEV_NAME	"qcom,fg-gen3"
+
+/*
+ * OnePlus external fuel gauge.  fajita fits a TI bq27541 on I2C and asks the
+ * PMI8998 FG to report its values (`oem,use_external_fg`).  The registration
+ * helpers live here because the FG is the consumer, exactly as in the 4.19
+ * tree.
+ */
+static struct external_battery_gauge *external_fg;
+
+void external_battery_gauge_register(struct external_battery_gauge *batt_gauge)
+{
+	if (external_fg)
+		pr_err("multiple battery gauge called\n");
+	external_fg = batt_gauge;
+}
+EXPORT_SYMBOL_GPL(external_battery_gauge_register);
+
+void external_battery_gauge_unregister(struct external_battery_gauge *batt_gauge)
+{
+	external_fg = NULL;
+}
+EXPORT_SYMBOL_GPL(external_battery_gauge_unregister);
 
 #define PERPH_SUBTYPE_REG		0x05
 #define FG_BATT_SOC_PMI8998		0x10
@@ -3531,7 +3554,11 @@ static int fg_gen3_iio_read_raw(struct iio_dev *indio_dev,
 
 	switch (chan->channel) {
 	case PSY_IIO_CAPACITY:
-		rc = fg_get_prop_capacity(fg, val1);
+		if (fg->use_external_fg && external_fg &&
+				external_fg->get_battery_soc)
+			*val1 = external_fg->get_battery_soc();
+		else
+			rc = fg_get_prop_capacity(fg, val1);
 		break;
 	case PSY_IIO_REAL_CAPACITY:
 		rc = fg_get_prop_real_capacity(fg, val1);
@@ -3540,16 +3567,27 @@ static int fg_gen3_iio_read_raw(struct iio_dev *indio_dev,
 		rc = fg_get_msoc_raw(fg, val1);
 		break;
 	case PSY_IIO_VOLTAGE_NOW:
-		if (fg->battery_missing)
+		if (fg->use_external_fg && external_fg &&
+				external_fg->get_battery_mvolts)
+			*val1 = external_fg->get_battery_mvolts();
+		else if (fg->battery_missing)
 			*val1 = 3700000;
 		else
 			rc = fg_get_battery_voltage(fg, val1);
 		break;
 	case PSY_IIO_CURRENT_NOW:
-		rc = fg_get_battery_current(fg, val1);
+		if (fg->use_external_fg && external_fg &&
+				external_fg->get_average_current)
+			*val1 = external_fg->get_average_current();
+		else
+			rc = fg_get_battery_current(fg, val1);
 		break;
 	case PSY_IIO_TEMP:
-		rc = fg_get_battery_temp(fg, val1);
+		if (fg->use_external_fg && external_fg &&
+				external_fg->get_battery_temperature)
+			*val1 = external_fg->get_battery_temperature();
+		else
+			rc = fg_get_battery_temp(fg, val1);
 		break;
 	case PSY_IIO_COLD_TEMP:
 		rc = fg_get_jeita_threshold(fg, JEITA_COLD, val1);
@@ -3586,7 +3624,11 @@ static int fg_gen3_iio_read_raw(struct iio_dev *indio_dev,
 		rc = fg_get_sram_prop(fg, FG_SRAM_OCV, val1);
 		break;
 	case PSY_IIO_CHARGE_FULL_DESIGN:
-		*val1 = chip->cl.nom_cap_uah;
+		if (fg->use_external_fg && external_fg &&
+				external_fg->get_batt_design_capacity)
+			*val1 = external_fg->get_batt_design_capacity();
+		else
+			*val1 = chip->cl.nom_cap_uah;
 		break;
 	case PSY_IIO_RESISTANCE_ID:
 		*val1 = fg->batt_id_ohms;
@@ -3604,7 +3646,11 @@ static int fg_gen3_iio_read_raw(struct iio_dev *indio_dev,
 		*val1 = chip->cl.init_cc_uah;
 		break;
 	case PSY_IIO_CHARGE_FULL:
-		*val1 = chip->cl.learned_cc_uah;
+		if (fg->use_external_fg && external_fg &&
+				external_fg->get_batt_full_chg_capacity)
+			*val1 = external_fg->get_batt_full_chg_capacity();
+		else
+			*val1 = chip->cl.learned_cc_uah;
 		break;
 	case PSY_IIO_CHARGE_COUNTER:
 		rc = fg_get_charge_counter(fg, val1);
@@ -5255,6 +5301,11 @@ static int fg_parse_dt(struct fg_gen3_chip *chip)
 
 	chip->dt.disable_fg_twm = of_property_read_bool(node,
 					"qcom,fg-disable-in-twm");
+
+	/* OnePlus: report the TI bq27541 external gauge instead of the PMIC FG */
+	fg->use_external_fg = of_property_read_bool(node,
+					"oem,use_external_fg");
+	pr_info("use_external_fg=%d\n", fg->use_external_fg);
 
 	return 0;
 }

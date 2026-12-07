@@ -487,6 +487,7 @@ struct fg_dev {
 	bool			soc_reporting_ready;
 	bool			use_ima_single_mode;
 	bool			usb_present;
+	bool			use_external_fg;
 	bool			twm_state;
 	bool			use_dma;
 	bool			qnovo_enable;
