@@ -1502,4 +1502,16 @@ config QCOM_SECURE_HIBERNATION
 	  pages at the kernel.
 	  If not sure, say N.
 
+config ONEPLUS_PROJECT_INFO
+	tristate "OnePlus project/component information"
+	depends on QCOM_SMEM
+	help
+	  Read the OnePlus bootloader project-info SMEM item (136) and
+	  publish the board/component information through the
+	  /sys/kernel/project_info and /sys/kernel/component_info sysfs
+	  trees the shipped userspace reads.  This is the provider for
+	  push_component_info() used by the camera, fingerprint and
+	  touch drivers.  Must be built in because it is initialised
+	  from subsys_initcall()/late_initcall().
+
 endmenu

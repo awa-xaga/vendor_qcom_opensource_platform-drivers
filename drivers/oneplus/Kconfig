@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# OnePlus board-support drivers.
+
+menu "OnePlus board support"
+
+config ONEPLUS_BOOT_MODE
+	tristate "OnePlus boot mode provider"
+	default n
+	help
+	  Decode the OnePlus bootloader factory/self-test and
+	  recovery/charger boot modes from the kernel command line and
+	  expose get_boot_mode() to other drivers.  In the stock vendor
+	  build this runs from __setup()/arch_initcall(); here it is a
+	  module that parses the saved command line when it loads, so
+	  it must be present early in modules.load.
+
+config ONEPLUS_MSM_DRM_NOTIFY
+	tristate "OnePlus display event notification chain"
+	default n
+	help
+	  The OnePlus userspace-facing blocking notifier chain that
+	  reports panel blank/unblank and the on-screen-fingerprint
+	  UI-ready event (MSM_DRM_ONSCREENFINGERPRINT_EVENT).  The
+	  fingerprint sensor drivers and the display driver meet here:
+	  the display driver calls msm_drm_notifier_call_chain() and the
+	  sensor drivers register with msm_drm_register_client().
+
+endmenu

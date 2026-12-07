@@ -1,8 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /* For OEM project information
  *such as project name, hardware ID
+ *
+ * Imported from the SDM845 4.19 OnePlus tree
+ * (drivers/soc/qcom/project_info.c, fd0476c96a3b) and adapted to the
+ * msm-5.15 APIs.  The only functional changes are totalram_pages() being
+ * a function in 5.15 and the mm.h include that provides it.  The SMEM
+ * item number (136), the component registry and the sysfs layout are
+ * unchanged so the shipped OnePlus userspace keeps its ABI.
  */
 
 #include <linux/export.h>
+#include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/err.h>
 #include <linux/of.h>
@@ -423,7 +432,12 @@ static int __init project_info_init_sysfs(void)
     return 0;
 }
 
-late_initcall(project_info_init_sysfs);
+/*
+ * In this GKI vendor-module tree project_info is a module, so the 4.19
+ * late_initcall()/subsys_initcall() pair cannot both map to module_init().
+ * The sysfs trees are created from init_project() instead; the sysfs layout
+ * and lifetime are unchanged.
+ */
 
 struct ddr_manufacture {
     int id;
@@ -688,19 +702,19 @@ int __init init_project_info(void)
 	push_component_info(RF_VERSION, rf_version, mainboard_manufacture);
 
 	get_ddr_manufacture_name();
-	if (totalram_pages > 9*(1<<18))
+	if (totalram_pages() > 9*(1<<18))
 		ddr_size = 10;
-	else if (totalram_pages > 6*(1<<18))
+	else if (totalram_pages() > 6*(1<<18))
 		ddr_size = 8;
-	else if (totalram_pages > 5*(1<<18))
+	else if (totalram_pages() > 5*(1<<18))
 		ddr_size = 6;
-	else if (totalram_pages > 4*(1<<18))
+	else if (totalram_pages() > 4*(1<<18))
 		ddr_size = 5;
-	else if (totalram_pages > 3*(1<<18))
+	else if (totalram_pages() > 3*(1<<18))
 		ddr_size = 4;
-	else if (totalram_pages > 2*(1<<18))
+	else if (totalram_pages() > 2*(1<<18))
 		ddr_size = 3;
-	else if (totalram_pages > 1*(1<<18))
+	else if (totalram_pages() > 1*(1<<18))
 		ddr_size = 2;
 
     snprintf(ddr_version, sizeof(ddr_version), "size_%dG_r_%d_c_%d",
@@ -879,6 +893,10 @@ static int __init init_project(void)
 
     init_project_info();
 
+    ret = project_info_init_sysfs();
+    if (ret)
+        pr_err("project_info_init_sysfs failed: %d\n", ret);
+
     if( project_info_desc->hw_version > 32 ){
         ret = platform_driver_register(&aboard_driver);
         if (ret)
@@ -891,3 +909,6 @@ static int __init init_project(void)
 
 
 subsys_initcall(init_project);
+
+MODULE_LICENSE("GPL v2");
+MODULE_DESCRIPTION("OnePlus project/component information provider");

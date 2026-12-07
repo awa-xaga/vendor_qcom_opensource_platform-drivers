@@ -1,14 +1,15 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017, The Linux Foundation. All rights reserved.
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
+ * OnePlus MSM DRM display notification chain.
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ * Imported from the SDM845 4.19 OnePlus tree
+ * (include/linux/msm_drm_notify.h, fd0476c96a3b).  The event and display-id
+ * values are unchanged so the OnePlus fingerprint and charger userspace
+ * keep their kernel ABI.  The 5.15 display driver re-implements the
+ * blocking notifier chain (msm_atomic.c) and fires the same events it
+ * already emits through panel_event_notifier().
  */
 #ifndef _MSM_DRM_NOTIFY_H_
 #define _MSM_DRM_NOTIFY_H_
@@ -48,6 +49,8 @@ struct msm_drm_notifier {
 	void *data;
 };
 
-extern int msm_drm_register_client(struct notifier_block *nb);
-extern int msm_drm_unregister_client(struct notifier_block *nb);
-#endif
+int msm_drm_register_client(struct notifier_block *nb);
+int msm_drm_unregister_client(struct notifier_block *nb);
+int msm_drm_notifier_call_chain(unsigned long val, void *v);
+
+#endif /* _MSM_DRM_NOTIFY_H_ */
