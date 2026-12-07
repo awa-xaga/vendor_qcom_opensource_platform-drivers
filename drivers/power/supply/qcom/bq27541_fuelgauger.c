@@ -42,6 +42,15 @@
 
 #include <linux/power/oem_external_fg.h>
 
+/*
+ * The GKI/vendor SDM845 configs do not select CONFIG_RTC_HCTOSYS_DEVICE, but
+ * the gauge needs the always-on RTC to timestamp SOC calibration.  Fall back
+ * to the PM8998 RTC (rtc0) when the config does not name a device.
+ */
+#ifndef CONFIG_RTC_HCTOSYS_DEVICE
+#define CONFIG_RTC_HCTOSYS_DEVICE "rtc0"
+#endif
+
 /* david.liu@bsp, 20161004 Add BQ27411 support */
 #define CONFIG_GAUGE_BQ27411		1
 #define DEVICE_TYPE_BQ27541		0x0541
@@ -511,7 +520,7 @@ static int get_current_time(unsigned long *now_tm_sec)
 				CONFIG_RTC_HCTOSYS_DEVICE, rc);
 		goto close_time;
 	}
-	rtc_tm_to_time(&tm, now_tm_sec);
+	*now_tm_sec = (unsigned long)rtc_tm_to_time64(&tm);
 
 close_time:
 	rtc_class_close(rtc);
@@ -1229,7 +1238,7 @@ static bool get_dash_started(void)
 
 static int bq27541_temperature_thrshold_update(int temp)
 {
-	int ret;
+	int ret = 0;
 
 	if (!bq27541_di->batt_psy)
 		return 0;
@@ -1344,9 +1353,9 @@ static ssize_t battery_exist_write(struct file *p_file,
 	return 0;
 }
 
-static const struct file_operations battery_exist_operations = {
-	.read = battery_exist_read,
-	.write = battery_exist_write,
+static const struct proc_ops battery_exist_operations = {
+	.proc_read = battery_exist_read,
+	.proc_write = battery_exist_write,
 };
 
 static void init_battery_exist_node(void)
@@ -2185,12 +2194,13 @@ static const struct of_device_id bq27541_match[] = {
 	{ .compatible = "ti,bq27541-battery" },
 	{ },
 };
+MODULE_DEVICE_TABLE(of, bq27541_match);
 
 static const struct i2c_device_id bq27541_id[] = {
 	{ "bq27541-battery", 1 },
 	{},
 };
-MODULE_DEVICE_TABLE(i2c, BQ27541_id);
+MODULE_DEVICE_TABLE(i2c, bq27541_id);
 static const struct dev_pm_ops bq27541_pm = {
 	SET_SYSTEM_SLEEP_PM_OPS(bq27541_battery_suspend, bq27541_battery_resume)
 };
@@ -2198,6 +2208,7 @@ static const struct dev_pm_ops bq27541_pm = {
 static struct i2c_driver bq27541_battery_driver = {
 	.driver		= {
 		.name = "bq27541-battery",
+		.of_match_table = bq27541_match,
 		.pm = &bq27541_pm,
 	},
 	.probe		= bq27541_battery_probe,

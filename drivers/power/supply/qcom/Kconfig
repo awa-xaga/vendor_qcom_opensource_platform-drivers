@@ -45,6 +45,20 @@ config QPNP_FG_GEN3
 	  To compile this driver as a module, choose M here: the
 	  module will be called qpnp-fg-gen3-main.
 
+config FG_BQ27541
+	tristate "TI BQ27541 external fuel gauge"
+	depends on I2C
+	depends on POWER_SUPPLY
+	help
+	  Say Y here to enable the TI BQ27541/BQ27411 external battery fuel
+	  gauge found on some SDM845 boards (for example the OnePlus 6/6T).
+	  The PMI8998 GEN3 fuel gauge consumes the readings through the
+	  OnePlus external-gauge registration when the board device tree sets
+	  "oem,use_external_fg" on the FG node.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called bq27541_fuelgauger.
+
 config QPNP_FG_GEN4
 	tristate "QPNP GEN4 fuel gauge driver"
 	depends on MFD_SPMI_PMIC

@@ -8,6 +8,7 @@ obj-$(CONFIG_QPNP_QNOVO5) += qpnp-qnovo5-main.o
 qpnp-qnovo5-main-y += qpnp-qnovo5.o battery.o smb5-lib.o smb5-iio.o schgm-flash.o storm-watch.o step-chg-jeita.o battery-profile-loader.o
 obj-$(CONFIG_QPNP_FG_GEN3) += qpnp-fg-gen3-main.o
 qpnp-fg-gen3-main-y	+= qpnp-fg-gen3.o fg-memif.o fg-util.o battery-profile-loader.o
+obj-$(CONFIG_FG_BQ27541) += bq27541_fuelgauger.o
 obj-$(CONFIG_QPNP_FG_GEN4)	+= qpnp-fg-gen4-main.o
 qpnp-fg-gen4-main-y	+= qpnp-fg-gen4.o fg-alg.o fg-memif.o fg-util.o battery-profile-loader.o
 obj-$(CONFIG_QPNP_QG)	+= qcom-qpnp-qg.o
