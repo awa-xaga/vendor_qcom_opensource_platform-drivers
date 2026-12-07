@@ -1448,6 +1448,16 @@ config SND_SOC_TFA989X
 	  Note that the driver currently bypasses the built-in "CoolFlux DSP"
 	  and does not support (hardware) volume control.
 
+config SND_SOC_TFA98XX
+	tristate "NXP TFA98xx smart speaker amplifiers (container DSP)"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Enable support for the NXP TFA98xx smart speaker amplifiers that run
+	  a CoolFlux DSP container, e.g. TFA9894.  This is the downstream NXP
+	  driver, separate from the TFA989X (TFA1) driver above.  It needs a
+	  matching tfa98xx.cnt container firmware at runtime.
+
 config SND_SOC_TLV320AIC23
 	tristate
 
