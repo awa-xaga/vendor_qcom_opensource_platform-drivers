@@ -36,6 +36,9 @@ int smb2_iio_get_prop(struct smb_charger *chg, int channel, int *val)
 		else
 			*val = chg->typec_mode;
 		break;
+	case PSY_IIO_TYPEC_ACCESSORY_MODE:
+		rc = smblib_get_usb_prop_typec_accessory_mode(chg, val);
+		break;
 	case PSY_IIO_TYPEC_POWER_ROLE:
 		if (chg->connector_type == QTI_POWER_SUPPLY_CONNECTOR_MICRO_USB)
 			*val = QTI_POWER_SUPPLY_TYPEC_PR_NONE;

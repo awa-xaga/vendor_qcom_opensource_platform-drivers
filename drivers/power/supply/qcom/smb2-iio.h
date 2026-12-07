@@ -137,6 +137,7 @@ static const struct smb2_iio_prop_channels smb2_chans_pmic[] = {
 	SMB2_CHAN_ACTIVITY("battery_recharge_soc", RECHARGE_SOC)
 	SMB2_CHAN_ACTIVITY("battery_force_recharge", FORCE_RECHARGE)
 	SMB2_CHAN_ACTIVITY("battery_fcc_stepper_enable", FCC_STEPPER_ENABLE)
+	SMB2_CHAN_INDEX("usb_typec_accessory_mode", TYPEC_ACCESSORY_MODE)
 	SMB2_CHAN_ACTIVITY("charge_qnovo_enable", CHARGE_QNOVO_ENABLE)
 };
 

@@ -9,6 +9,7 @@
 #include <linux/iio/consumer.h>
 #include <linux/power_supply.h>
 #include <linux/regulator/driver.h>
+#include <linux/usb/typec.h>
 #include <dt-bindings/iio/qti_power_supply_iio.h>
 #include <linux/irq.h>
 #include <linux/pmic-voter.h>
@@ -2629,6 +2630,37 @@ static int smblib_get_prop_typec_mode(struct smb_charger *chg)
 		return smblib_get_prop_dfp_mode(chg);
 	else
 		return smblib_get_prop_ufp_mode(chg);
+}
+
+/*
+ * Translate the QTI Type-C mode enum into the generic enum typec_accessory
+ * space used by the FSA4480 analog audio switch.  The SMB5 driver provides
+ * the same mapping; SMB2 (PMI8998) needs it here so that the shared FSA4480
+ * power-supply path can decode the IIO "typec_accessory_mode" channel.
+ */
+int smblib_get_usb_prop_typec_accessory_mode(struct smb_charger *chg,
+				int *val)
+{
+	if (chg->connector_type == QTI_POWER_SUPPLY_CONNECTOR_MICRO_USB) {
+		*val = TYPEC_ACCESSORY_NONE;
+		return 0;
+	}
+
+	switch (smblib_get_prop_typec_mode(chg)) {
+	case QTI_POWER_SUPPLY_TYPEC_NONE:
+		*val = TYPEC_ACCESSORY_NONE;
+		break;
+	case QTI_POWER_SUPPLY_TYPEC_SINK_AUDIO_ADAPTER:
+		*val = TYPEC_ACCESSORY_AUDIO;
+		break;
+	case QTI_POWER_SUPPLY_TYPEC_SINK_DEBUG_ACCESSORY:
+		*val = TYPEC_ACCESSORY_DEBUG;
+		break;
+	default:
+		*val = -EINVAL;
+	}
+
+	return 0;
 }
 
 int smblib_get_prop_typec_power_role(struct smb_charger *chg,
