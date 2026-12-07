@@ -67,7 +67,13 @@ EXPORT_SYMBOL_GPL(g_tfa98xx);
 
 #define TF98XX_MAX_DSP_START_TRY_COUNT	10
 
-extern int smartpa_present;
+/*
+ * The OnePlus 4.19 machine driver consumed this flag through an exported
+ * symbol.  The 5.15 QCS8250 machine driver has no such consumer, so keep the
+ * detection result local to this module instead of adding a cross-module
+ * dependency that nothing reads.
+ */
+static int smartpa_present;
 
 /* data accessible by all instances */
 static struct kmem_cache *tfa98xx_cache = NULL;  /* Memory pool used for DSP messages */
@@ -2082,7 +2088,11 @@ static int tfa98xx_load_container(struct tfa98xx *tfa98xx)
 {
 	tfa98xx->dsp_fw_state = TFA98XX_DSP_FW_PENDING;
 
-	return request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
+	/*
+	 * 5.15 takes a plain "uevent" boolean instead of the removed
+	 * FW_ACTION_HOTPLUG enum.
+	 */
+	return request_firmware_nowait(THIS_MODULE, true,
 	                               fw_name, tfa98xx->dev, GFP_KERNEL,
 	                               tfa98xx, tfa98xx_container_loaded);
 }
@@ -2573,10 +2583,10 @@ static struct snd_soc_dai_driver tfa98xx_dai[] = {
 			 .formats = TFA98XX_FORMATS,
 		 },
 		.ops = &tfa98xx_dai_ops,
-		.symmetric_rates = 1,
+		.symmetric_rate = 1,
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(3,14,0)
 		.symmetric_channels = 1,
-		.symmetric_samplebits = 1,
+		.symmetric_sample_bits = 1,
 #endif
 	},
 };
