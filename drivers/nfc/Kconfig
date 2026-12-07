@@ -39,6 +39,16 @@ config NFC_SIM
 
 	  If unsure, say N.
 
+config NFC_NQ
+	tristate "QTI NCI based NFC Controller Driver for NQx"
+	depends on I2C
+	help
+	  This enables the NFC driver for NQx based devices.
+	  This is for i2c connected version. NCI protocol logic
+	  resides in the usermode and it has no other NFC dependencies.
+
+	  If unsure, say N.
+
 config NFC_PORT100
 	tristate "Sony NFC Port-100 Series USB device support"
 	depends on USB
