@@ -74,7 +74,16 @@
 #include <linux/msm_drm_notify.h>
 #include <linux/oneplus/boot_mode.h>
 #include "../fingerprint_detect/fingerprint_detect.h"
-#include "../drivers/gpu/drm/msm/sde/sde_trace.h"
+/*
+ * 5.15 adaptation: the 4.19 tree included the display driver's private
+ * sde_trace.h for SDE_ATRACE_BEGIN/END markers.  The display driver is a
+ * separate module here, so keep the markers as no-ops instead of reaching
+ * into another module's private headers.
+ */
+#ifndef SDE_ATRACE_BEGIN
+#define SDE_ATRACE_BEGIN(name)	do { } while (0)
+#define SDE_ATRACE_END(name)	do { } while (0)
+#endif
 
 #define FP_DEV_NAME "silead_fp"
 #define FP_DEV_MAJOR 0	/* assigned */
@@ -1052,12 +1061,10 @@ silfp_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
      * from the kernel perspective; so they look reversed.
      */
     if (_IOC_DIR(cmd) & _IOC_READ) {
-        err = !access_ok(VERIFY_WRITE,
-                         (void __user *)arg, _IOC_SIZE(cmd));
+        err = !access_ok((void __user *)arg, _IOC_SIZE(cmd));
     }
     if (err == 0 && _IOC_DIR(cmd) & _IOC_WRITE) {
-        err = !access_ok(VERIFY_READ,
-                         (void __user *)arg, _IOC_SIZE(cmd));
+        err = !access_ok((void __user *)arg, _IOC_SIZE(cmd));
     }
     if (err) {
         return -EFAULT;

@@ -2,6 +2,11 @@
  * netlink interface
  *
  * Copyright (c) 2017 Goodix
+ *
+ * Imported from the SDM845 4.19 OnePlus tree
+ * (drivers/oneplus/drivers/input/fingerprint/goodix/netlink.c, fd0476c96a3b).
+ * Unchanged on 5.15; the NETLINK_TEST protocol (25) and the GF_NET_EVENT_*
+ * messages are the shipped userspace ABI.
  */
 #include <linux/init.h>
 #include <linux/module.h>

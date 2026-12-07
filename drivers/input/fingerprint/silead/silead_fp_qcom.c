@@ -27,11 +27,8 @@
 
 #include <linux/of_irq.h>
 
-#ifndef INIT_COMPLETION
-#define INIT_COMPLETION(x)  ((x).done = 0)
-#endif /* INIT_COMPLETION */
-/* Qualcomm MNC platform, need define this. */
-#define reinit_completion(x) INIT_COMPLETION(*(x))
+/* 5.15 provides reinit_completion() and no longer defines INIT_COMPLETION;
+ * the 4.19 Qualcomm block redefined both and would now collide. */
 
 #define SPI_PINCTRL_STATE_DEFAULT   "spi_default"
 #define SPI_PINCTRL_STATE_SLEEP     "spi_sleep"

@@ -2,6 +2,10 @@
  * platform indepent driver interface
  *
  * Coypritht (c) 2017 Goodix
+ *
+ * Imported from the SDM845 4.19 OnePlus tree
+ * (drivers/oneplus/drivers/input/fingerprint/goodix/platform.c, fd0476c96a3b).
+ * The regulator/GPIO/pinctrl resources and the boot-mode gate are unchanged.
  */
 #include <linux/delay.h>
 #include <linux/workqueue.h>

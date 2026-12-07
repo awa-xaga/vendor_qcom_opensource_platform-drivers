@@ -1,4 +1,14 @@
 
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * OnePlus fingerprint sensor ID detection.
+ *
+ * Imported from the SDM845 4.19 OnePlus tree
+ * (drivers/oneplus/drivers/input/fingerprint/fingerprint_detect/
+ * fingerprint_detect.c, fd0476c96a3b).  The GPIO/pinctrl decode and the
+ * fingerpint component registration are unchanged; the only fix is the
+ * MODULE_DEVICE_TABLE() namespace, which the 4.19 file misspelled as "op".
+ */
 #include <linux/delay.h>
 #include <linux/gpio.h>
 #include <linux/kernel.h>
@@ -6,10 +16,12 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_gpio.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/project_info.h>
 
 #include "fingerprint_detect.h"
 int fp_version;
+EXPORT_SYMBOL_GPL(fp_version);
 
 static int fingerprint_detect_request_named_gpio(
 		struct fingerprint_detect_data *fp_detect,
@@ -301,7 +313,7 @@ static const struct of_device_id fingerprint_detect_of_match[] = {
 	{ .compatible = "oneplus,fpdetect", },
 	{}
 };
-MODULE_DEVICE_TABLE(op, fingerprint_detect_of_match);
+MODULE_DEVICE_TABLE(of, fingerprint_detect_of_match);
 
 static struct platform_driver fingerprint_detect_driver = {
 	.driver = {

@@ -1,6 +1,8 @@
 #ifndef __FINGERPRINT_DETETC_H_
 #define __FINGERPRINT_DETETC_H_
 
+#include <linux/pinctrl/consumer.h>
+
 struct fingerprint_detect_data {
 	struct device *dev;
 	int id0_gpio;

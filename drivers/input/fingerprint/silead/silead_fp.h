@@ -26,39 +26,53 @@
 #define __SILEAD_FP_H__
 
 #ifndef _LINUX_WAKELOCK_H
+/*
+ * 5.15 adaptation: the in-kernel wakelock API is gone.  The original Silead
+ * code carried a small compatibility shim built on the embedded
+ * wakeup_source API; 5.15 only offers the pointer-based
+ * wakeup_source_register()/wakeup_source_unregister() pair, so the shim keeps
+ * its struct wake_lock call sites unchanged but stores the pointer.
+ */
+#include <linux/pm_wakeup.h>
+#include <linux/jiffies.h>
+
 enum {
     WAKE_LOCK_SUSPEND, /* Prevent suspend */
     WAKE_LOCK_TYPE_COUNT
 };
 
 struct wake_lock {
-    struct wakeup_source ws;
+    struct wakeup_source *ws;
 };
 
 static inline void wake_lock_init(struct wake_lock *lock, int type,
                                   const char *name)
 {
-    wakeup_source_init(&lock->ws, name);
+    lock->ws = wakeup_source_register(NULL, name);
 }
 
 static inline void wake_lock_destroy(struct wake_lock *lock)
 {
-    wakeup_source_trash(&lock->ws);
+    wakeup_source_unregister(lock->ws);
+    lock->ws = NULL;
 }
 
 static inline void wake_lock(struct wake_lock *lock)
 {
-    __pm_stay_awake(&lock->ws);
+    if (lock->ws)
+        __pm_stay_awake(lock->ws);
 }
 
 static inline void wake_lock_timeout(struct wake_lock *lock, long timeout)
 {
-    __pm_wakeup_event(&lock->ws, jiffies_to_msecs(timeout));
+    if (lock->ws)
+        __pm_wakeup_event(lock->ws, jiffies_to_msecs(timeout));
 }
 
 static inline void wake_unlock(struct wake_lock *lock)
 {
-    __pm_relax(&lock->ws);
+    if (lock->ws)
+        __pm_relax(lock->ws);
 }
 #endif /* _LINUX_WAKELOCK_H */
 

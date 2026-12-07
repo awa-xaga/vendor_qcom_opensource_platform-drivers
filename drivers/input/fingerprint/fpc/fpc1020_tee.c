@@ -19,6 +19,13 @@
  *
  * Copyright (c) 2015 Fingerprint Cards AB <tech@fingerprints.com>
  *
+ * Imported from the SDM845 4.19 OnePlus tree
+ * (drivers/oneplus/drivers/input/fingerprint/fpc/fpc1020_tee.c,
+ * fd0476c96a3b).  The 4.19 tree already used wakeup_source and the 5.15
+ * resource/devm APIs, so this file needs no source change.  Probe stays
+ * gated on fp_version 0x01/0x02, which the fajita board ID strap never
+ * reports.
+ *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License Version 2
  * as published by the Free Software Foundation.

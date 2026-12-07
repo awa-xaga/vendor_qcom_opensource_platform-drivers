@@ -23,7 +23,11 @@
 
 #include <linux/pinctrl/consumer.h>
 #include <linux/clk.h>
-#include <soc/qcom/scm.h>
+/*
+ * 5.15 adaptation: the 4.19 <soc/qcom/scm.h> header is gone and this file
+ * does not use any SCM call; the QSEE TEE session is driven from the HAL
+ * through the ioctl ABI, not from the kernel.  Drop the stale include.
+ */
 
 struct fp_plat_t {
     u32 qup_id;
