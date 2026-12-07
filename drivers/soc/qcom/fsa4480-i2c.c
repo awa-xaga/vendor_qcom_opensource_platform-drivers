@@ -13,6 +13,7 @@
 #include <linux/usb/ucsi_glink.h>
 #include <linux/soc/qcom/fsa4480-i2c.h>
 #include <linux/iio/consumer.h>
+#include <linux/gpio/consumer.h>
 #include <linux/qti-regmap-debugfs.h>
 
 #define FSA4480_I2C_NAME	"fsa4480-driver"
@@ -37,6 +38,7 @@ struct fsa4480_priv {
 	struct power_supply *usb_psy;
 	struct notifier_block nb;
 	struct iio_channel *iio_ch;
+	struct gpio_desc *mbhc_en;
 	atomic_t usbc_mode;
 	struct work_struct usbc_analog_work;
 	struct blocking_notifier_head fsa4480_notifier;
@@ -90,6 +92,18 @@ static void fsa4480_usbc_update_settings(struct fsa4480_priv *fsa_priv,
 	/* FSA4480 chip hardware requirement */
 	usleep_range(50, 55);
 	regmap_write(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, switch_enable);
+}
+
+/*
+ * Optional board hook: on the OnePlus 6/6T the PMI8998 MBHC / analog path is
+ * gated by a GPIO (4.19 "mbhc_en").  Drive it asserted while an analog
+ * accessory is attached and released otherwise.  Boards that do not describe
+ * the line leave the descriptor NULL and this is a no-op.
+ */
+static void fsa4480_set_mbhc_en(struct fsa4480_priv *fsa_priv, bool enable)
+{
+	if (fsa_priv->mbhc_en)
+		gpiod_set_value_cansleep(fsa_priv->mbhc_en, enable ? 1 : 0);
 }
 
 static int fsa4480_usbc_event_changed_psupply(struct fsa4480_priv *fsa_priv,
@@ -199,7 +213,8 @@ static int fsa4480_usbc_analog_setup_switches_psupply(
 	switch (mode.intval) {
 	/* add all modes FSA should notify for in here */
 	case TYPEC_ACCESSORY_AUDIO:
-		/* activate switches */
+		/* enable the board analog/mic path, then activate switches */
+		fsa4480_set_mbhc_en(fsa_priv, true);
 		fsa4480_usbc_update_settings(fsa_priv, 0x00, 0x9F);
 
 		/* notify call chain on event */
@@ -211,8 +226,9 @@ static int fsa4480_usbc_analog_setup_switches_psupply(
 		blocking_notifier_call_chain(&fsa_priv->fsa4480_notifier,
 				TYPEC_ACCESSORY_NONE, NULL);
 
-		/* deactivate switches */
+		/* deactivate switches and release the board analog path */
 		fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
+		fsa4480_set_mbhc_en(fsa_priv, false);
 		break;
 	default:
 		/* ignore other usb connection modes */
@@ -502,6 +518,16 @@ static int fsa4480_probe(struct i2c_client *i2c,
 	fsa4480_update_reg_defaults(fsa_priv->regmap);
 	devm_regmap_qti_debugfs_register(fsa_priv->dev, fsa_priv->regmap);
 
+	/* Optional board analog/mic path enable (OnePlus 4.19 "mbhc_en"). */
+	fsa_priv->mbhc_en = devm_gpiod_get_optional(fsa_priv->dev, "mbhc-en",
+						    GPIOD_OUT_LOW);
+	if (IS_ERR(fsa_priv->mbhc_en)) {
+		rc = PTR_ERR(fsa_priv->mbhc_en);
+		dev_err(fsa_priv->dev, "%s: failed to get mbhc-en gpio: %d\n",
+			__func__, rc);
+		goto err_data;
+	}
+
 	fsa_priv->nb.notifier_call = fsa4480_usbc_event_changed;
 	fsa_priv->nb.priority = 0;
 	rc = of_property_read_u32(fsa_priv->dev->of_node,
@@ -531,7 +557,16 @@ static int fsa4480_probe(struct i2c_client *i2c,
 		}
 
 		fsa_priv->iio_ch = iio_channel_get(fsa_priv->dev, "typec_mode");
+		if (IS_ERR(fsa_priv->iio_ch)) {
+			rc = PTR_ERR(fsa_priv->iio_ch);
+			dev_err(fsa_priv->dev,
+				"%s: iio_channel_get failed for typec_mode: %d\n",
+				__func__, rc);
+			fsa_priv->iio_ch = NULL;
+			goto err_supply;
+		}
 		if (!fsa_priv->iio_ch) {
+			rc = -ENODEV;
 			dev_err(fsa_priv->dev,
 				"%s: iio_channel_get failed for typec_mode\n",
 				__func__);
