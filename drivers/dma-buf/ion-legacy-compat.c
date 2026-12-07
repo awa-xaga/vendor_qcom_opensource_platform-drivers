@@ -9,15 +9,25 @@
  *
  * This driver is a compatibility front-end, not an allocator: every
  * allocation is a real DMA-BUF heap allocation and the returned fd is the
- * dma-buf fd.  Protected/secure heaps are only advertised when the
- * corresponding secure DMA-BUF heap exists; otherwise allocation fails with
- * -EOPNOTSUPP instead of returning ordinary memory.
+ * dma-buf fd.
+ *
+ * The 4.19 ABI selects the content-protection endpoint at allocation time
+ * with ION_FLAG_CP_* while the DMA-BUF heap model encodes it in the heap
+ * name.  Each legacy flag is therefore translated to the heap that the QCOM
+ * DMA-BUF heap driver creates for that VMID.  If the heap for a requested
+ * VMID does not exist the allocation fails with -EOPNOTSUPP instead of
+ * silently handing out HLOS-accessible memory.
+ *
+ * Heaps are resolved on first use rather than at probe: qcom_dma_heaps.ko and
+ * this module are both vendor modules and their init order is not fixed.
  */
 
+#include <linux/bits.h>
 #include <linux/compat.h>
 #include <linux/dma-buf.h>
 #include <linux/dma-heap.h>
 #include <linux/fs.h>
+#include <linux/log2.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -25,9 +35,30 @@
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 
-/* UAPI from the SDM845 4.19 kernel (include/uapi/linux/ion.h). */
+/* UAPI from the SDM845 4.19 kernel (uapi/linux/ion.h + msm_ion.h). */
 #define ION_FLAG_CACHED			BIT(0)
 #define ION_FLAG_CACHED_NEEDS_SYNC	BIT(1)
+#define ION_FLAG_POOL_FORCE_ALLOC	BIT(16)
+#define ION_FLAG_CP_TOUCH		BIT(17)
+#define ION_FLAG_CP_BITSTREAM		BIT(18)
+#define ION_FLAG_CP_PIXEL		BIT(19)
+#define ION_FLAG_CP_NON_PIXEL		BIT(20)
+#define ION_FLAG_CP_CAMERA		BIT(21)
+#define ION_FLAG_CP_HLOS		BIT(22)
+#define ION_FLAG_CP_SPSS_SP		BIT(23)
+#define ION_FLAG_CP_SPSS_SP_SHARED	BIT(24)
+#define ION_FLAG_CP_SEC_DISPLAY		BIT(25)
+#define ION_FLAG_CP_APP			BIT(26)
+#define ION_FLAG_CP_CAMERA_PREVIEW	BIT(27)
+#define ION_FLAG_ALLOW_NON_CONTIG	BIT(28)
+#define ION_FLAG_CP_CDSP		BIT(29)
+#define ION_FLAG_CP_SPSS_HLOS_SHARED	BIT(30)
+#define ION_FLAGS_CP_MASK		0x6FFE0000U
+#define ION_FLAG_SECURE			BIT(31)
+
+#define ION_HEAP_TYPE_DMA		4
+#define ION_HEAP_TYPE_SYSTEM_SECURE	7
+#define ION_HEAP_TYPE_HYP_CMA		8
 
 struct ion_allocation_data {
 	__u64 len;
@@ -61,51 +92,144 @@ struct ion_heap_query {
 #define ION_NUM_HEAP_IDS	32
 
 /*
- * Legacy SDM845 heap IDs and the DMA-BUF heap that implements them.
- * IDs, types and names come from the SDM845 4.19 sdm845-ion.dtsi and the
- * 4.19 userspace header.  The list is ordered by heap ID.
+ * Legacy SDM845 heap IDs, names and types from the 4.19 sdm845-ion.dtsi and
+ * msm_ion.h.  Secure heaps are selected by ION_FLAG_CP_*; the remaining ones
+ * name the non-secure DMA-BUF heap that backs them.
  */
 static const struct ion_heap_desc {
 	u32 id;
-	const char *dma_heap;	/* primary dma-heap name */
-	const char *dma_heap_uncached;
 	const char *name;
 	u32 type;
+	bool secure;
+	const char *dma_heap;
+	const char *dma_heap_uncached;
 } ion_heaps[] = {
-	{ 9,  "qcom,secure-pixel", NULL, "ion-system-secure", 0 },
-	{ 19, "qcom,qseecom-ta", NULL, "ion-qseecom-ta", 3 },
-	{ 22, "qcom,adsp", NULL, "ion-adsp", 3 },
-	{ 25, "system", "qcom,system-uncached", "ion-system", 0 },
-	{ 27, "qcom,qseecom", NULL, "ion-qseecom", 3 },
+	{ 9,  "ion-system-secure",  ION_HEAP_TYPE_SYSTEM_SECURE, true,  NULL, NULL },
+	{ 10, "ion-secure-display", ION_HEAP_TYPE_HYP_CMA,       true,  NULL, NULL },
+	{ 13, "ion-spss",           ION_HEAP_TYPE_HYP_CMA,       true,  NULL, NULL },
+	{ 19, "ion-qseecom-ta",     ION_HEAP_TYPE_DMA,           false, "qcom,qseecom-ta", NULL },
+	{ 22, "ion-adsp",           ION_HEAP_TYPE_DMA,           false, "qcom,adsp", NULL },
+	{ 25, "ion-system",         0,                           false, "system",
+	  "qcom,system-uncached" },
+	{ 27, "ion-qseecom",        ION_HEAP_TYPE_DMA,           false, "qcom,qseecom", NULL },
 };
 
 #define ION_HEAP_COUNT ARRAY_SIZE(ion_heaps)
 
+/* Legacy ION_FLAG_CP_* to the secure DMA-BUF heap for that VMID. */
+static const struct ion_secure_heap {
+	u32 flag;
+	const char *name;
+} ion_secure_heaps[] = {
+	{ ION_FLAG_CP_TOUCH,		"qcom,secure-touch" },
+	{ ION_FLAG_CP_BITSTREAM,	"qcom,secure-bitstream" },
+	{ ION_FLAG_CP_PIXEL,		"qcom,secure-pixel" },
+	{ ION_FLAG_CP_NON_PIXEL,	"qcom,secure-non-pixel" },
+	{ ION_FLAG_CP_CAMERA,		"qcom,secure-camera" },
+	{ ION_FLAG_CP_SEC_DISPLAY,	"qcom,secure-display" },
+	{ ION_FLAG_CP_APP,		"qcom,secure-app" },
+	{ ION_FLAG_CP_CAMERA_PREVIEW,	"qcom,secure-camera-preview" },
+	{ ION_FLAG_CP_SPSS_SP,		"qcom,secure-spss" },
+	{ ION_FLAG_CP_SPSS_SP_SHARED,	"qcom,secure-spss-shared" },
+	{ ION_FLAG_CP_SPSS_HLOS_SHARED,	"qcom,secure-spss-hlos-shared" },
+	{ ION_FLAG_CP_CDSP,		"qcom,secure-cdsp" },
+};
+
+#define ION_SECURE_HEAP_COUNT ARRAY_SIZE(ion_secure_heaps)
+
 struct ion_compat {
 	struct miscdevice misc;
 	struct dma_heap *heap[ION_HEAP_COUNT][2];
-	bool present[ION_HEAP_COUNT];
+	struct dma_heap *secure[ION_SECURE_HEAP_COUNT];
 };
 
 static struct ion_compat *ion;
 
-static struct dma_heap *ion_get_heap(struct ion_compat *ion, u32 id, u32 flags)
+/* Resolve a dma-heap once and keep the reference until module removal. */
+static struct dma_heap *ion_resolve(struct dma_heap **slot, const char *name)
+{
+	if (*slot)
+		return *slot;
+	if (!name)
+		return NULL;
+	*slot = dma_heap_find(name);
+	return *slot;
+}
+
+static const struct ion_heap_desc *ion_heap_desc(u32 id)
 {
 	unsigned int i;
-	bool uncached = !(flags & (ION_FLAG_CACHED |
-				    ION_FLAG_CACHED_NEEDS_SYNC));
 
-	for (i = 0; i < ION_HEAP_COUNT; i++) {
+	for (i = 0; i < ION_HEAP_COUNT; i++)
 		if (ion_heaps[i].id == id)
-			return ion->heap[i][uncached];
-	}
+			return &ion_heaps[i];
 	return NULL;
+}
+
+static struct dma_heap *ion_secure_heap(struct ion_compat *ion, u32 flags)
+{
+	u32 cp = flags & ION_FLAGS_CP_MASK;
+	unsigned int i;
+
+	if (!cp || !is_power_of_2(cp))
+		return NULL;
+
+	for (i = 0; i < ION_SECURE_HEAP_COUNT; i++)
+		if (ion_secure_heaps[i].flag == cp)
+			return ion_resolve(&ion->secure[i],
+					   ion_secure_heaps[i].name);
+	return NULL;
+}
+
+static bool ion_flags_valid(u32 flags, bool secure)
+{
+	u32 allowed = ION_FLAG_CACHED | ION_FLAG_CACHED_NEEDS_SYNC |
+		      ION_FLAG_POOL_FORCE_ALLOC;
+
+	if (secure)
+		allowed |= ION_FLAGS_CP_MASK | ION_FLAG_ALLOW_NON_CONTIG |
+			   ION_FLAG_SECURE;
+
+	return !(flags & ~allowed);
+}
+
+static struct dma_heap *ion_get_heap(struct ion_compat *ion,
+				     const struct ion_heap_desc *desc,
+				     u32 flags)
+{
+	if (desc->secure)
+		return ion_secure_heap(ion, flags);
+
+	return ion_resolve(&ion->heap[desc - ion_heaps][0],
+			   desc->dma_heap);
+}
+
+static bool ion_heap_present(struct ion_compat *ion, unsigned int idx)
+{
+	const struct ion_heap_desc *desc = &ion_heaps[idx];
+	unsigned int i;
+
+	if (desc->secure) {
+		for (i = 0; i < ION_SECURE_HEAP_COUNT; i++)
+			if (ion_resolve(&ion->secure[i],
+					ion_secure_heaps[i].name))
+				return true;
+		return false;
+	}
+
+	if (ion_resolve(&ion->heap[idx][0], desc->dma_heap))
+		return true;
+	if (desc->dma_heap_uncached &&
+	    ion_resolve(&ion->heap[idx][1], desc->dma_heap_uncached))
+		return true;
+	return false;
 }
 
 static int ion_alloc(struct ion_compat *ion, void __user *arg)
 {
 	struct ion_allocation_data data;
-	struct dma_heap *heap = NULL;
+	const struct ion_heap_desc *desc;
+	struct dma_heap *heap;
 	struct dma_buf *buffer;
 	u32 id, mask;
 	int fd;
@@ -115,21 +239,44 @@ static int ion_alloc(struct ion_compat *ion, void __user *arg)
 
 	if (!data.len || data.unused)
 		return -EINVAL;
-	if (data.flags & ~(ION_FLAG_CACHED | ION_FLAG_CACHED_NEEDS_SYNC))
-		return -EOPNOTSUPP;
 
 	/*
 	 * The vendor ABI passes a mask so that a client can express a
 	 * preference set.  All legacy-compat clients use a single bit; accept
-	 * that
-	 * and refuse ambiguous masks rather than silently picking a heap.
+	 * that and refuse ambiguous masks rather than silently picking a heap.
 	 */
 	mask = data.heap_id_mask & (BIT(ION_NUM_HEAP_IDS) - 1);
 	if (!mask || !is_power_of_2(mask))
 		return -EINVAL;
 	id = __ffs(mask);
 
-	heap = ion_get_heap(ion, id, data.flags);
+	desc = ion_heap_desc(id);
+	if (!desc || !ion_flags_valid(data.flags, desc->secure))
+		return -EOPNOTSUPP;
+
+	/*
+	 * A cached/uncached choice only exists for the non-secure system heap:
+	 * the secure heaps are always the uncached QCOM secure system heap.
+	 */
+	if (!desc->secure) {
+		bool uncached = !(data.flags & (ION_FLAG_CACHED |
+						ION_FLAG_CACHED_NEEDS_SYNC));
+
+		/*
+		 * Only the general system heap has a cached and an uncached
+		 * instance.  The qseecom/TA/ADSP heaps are DMA heaps, which
+		 * are coherent and have no cached variant: a client that
+		 * omits ION_FLAG_CACHED must not be refused there.
+		 */
+		if (uncached && desc->dma_heap_uncached)
+			heap = ion_resolve(&ion->heap[desc - ion_heaps][1],
+					   desc->dma_heap_uncached);
+		else
+			heap = ion_get_heap(ion, desc, data.flags);
+	} else {
+		heap = ion_get_heap(ion, desc, data.flags);
+	}
+
 	if (!heap)
 		return -EOPNOTSUPP;
 
@@ -168,28 +315,29 @@ static int ion_heap_query(struct ion_compat *ion, void __user *arg)
 		return -EINVAL;
 
 	for (i = 0; i < ION_HEAP_COUNT; i++) {
-		if (ion->present[i])
+		if (ion_heap_present(ion, i))
 			count++;
 	}
 
 	if (query.cnt && query.heaps) {
+		u32 reported = 0;
+
 		heaps = kcalloc(query.cnt, sizeof(*heaps), GFP_KERNEL);
 		if (!heaps)
 			return -ENOMEM;
 
-		count = 0;
-		for (i = 0; i < ION_HEAP_COUNT && count < query.cnt; i++) {
-			if (!ion->present[i])
+		for (i = 0; i < ION_HEAP_COUNT && reported < query.cnt; i++) {
+			if (!ion_heap_present(ion, i))
 				continue;
-			strscpy(heaps[count].name, ion_heaps[i].name,
-				sizeof(heaps[count].name));
-			heaps[count].type = ion_heaps[i].type;
-			heaps[count].heap_id = ion_heaps[i].id;
-			count++;
+			strscpy(heaps[reported].name, ion_heaps[i].name,
+				sizeof(heaps[reported].name));
+			heaps[reported].type = ion_heaps[i].type;
+			heaps[reported].heap_id = ion_heaps[i].id;
+			reported++;
 		}
 
 		if (copy_to_user(u64_to_user_ptr(query.heaps), heaps,
-				 count * sizeof(*heaps))) {
+				 reported * sizeof(*heaps))) {
 			kfree(heaps);
 			return -EFAULT;
 		}
@@ -234,34 +382,12 @@ static const struct file_operations ion_fops = {
 static int ion_compat_probe(struct platform_device *pdev)
 {
 	struct ion_compat *compat;
-	unsigned int i, j;
+	unsigned int i;
 	int ret;
 
 	compat = devm_kzalloc(&pdev->dev, sizeof(*compat), GFP_KERNEL);
 	if (!compat)
 		return -ENOMEM;
-
-	for (i = 0; i < ION_HEAP_COUNT; i++) {
-		const char *names[2] = { ion_heaps[i].dma_heap,
-					 ion_heaps[i].dma_heap_uncached };
-
-		for (j = 0; j < 2; j++) {
-			if (!names[j])
-				continue;
-			compat->heap[i][j] = dma_heap_find(names[j]);
-			if (compat->heap[i][j])
-				compat->present[i] = true;
-		}
-		if (compat->present[i])
-			dev_info(&pdev->dev, "heap %u (%s) -> %s\n",
-				 ion_heaps[i].id, ion_heaps[i].name,
-				 ion_heaps[i].dma_heap);
-		else
-			dev_warn(&pdev->dev,
-				 "heap %u (%s) unavailable: no %s dma-heap\n",
-				 ion_heaps[i].id, ion_heaps[i].name,
-				 ion_heaps[i].dma_heap);
-	}
 
 	compat->misc.minor = MISC_DYNAMIC_MINOR;
 	compat->misc.name = "ion";
@@ -275,6 +401,19 @@ static int ion_compat_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, compat);
 	ion = compat;
+
+	/*
+	 * Do not resolve anything here: qcom_dma_heaps.ko is an independent
+	 * vendor module and may probe after this one.  Resolution happens on
+	 * the first allocation and in ION_IOC_HEAP_QUERY, which reports the
+	 * heaps that really exist rather than what the board asked for.
+	 */
+	for (i = 0; i < ION_HEAP_COUNT; i++)
+		dev_info(&pdev->dev, "legacy heap %u (%s) -> %s\n",
+			 ion_heaps[i].id, ion_heaps[i].name,
+			 ion_heaps[i].secure ? "ION_FLAG_CP_* secure heap" :
+			 ion_heaps[i].dma_heap);
+
 	dev_info(&pdev->dev, "legacy ION ABI registered on /dev/ion\n");
 	return 0;
 }
@@ -289,6 +428,9 @@ static int ion_compat_remove(struct platform_device *pdev)
 		for (j = 0; j < 2; j++)
 			if (compat->heap[i][j])
 				dma_heap_put(compat->heap[i][j]);
+	for (i = 0; i < ION_SECURE_HEAP_COUNT; i++)
+		if (compat->secure[i])
+			dma_heap_put(compat->secure[i]);
 	ion = NULL;
 	return 0;
 }

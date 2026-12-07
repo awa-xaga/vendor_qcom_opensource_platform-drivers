@@ -33,6 +33,43 @@ static int qcom_dma_heap_probe(struct platform_device *pdev)
 	qcom_secure_system_heap_create("qcom,secure-non-pixel", NULL,
 				       QCOM_DMA_HEAP_FLAG_CP_NON_PIXEL);
 
+	/*
+	 * The SDM845 4.19 ION ABI chooses the content-protection endpoint at
+	 * allocation time with ION_FLAG_CP_*, so the legacy front-end needs a
+	 * secure heap for every VMID the old userspace can ask for.  Creating
+	 * them is opt-in: only boards that still expose the legacy /dev/ion
+	 * ABI set "qcom,legacy-ion-heaps" on this node.
+	 */
+	if (of_property_read_bool(pdev->dev.of_node, "qcom,legacy-ion-heaps")) {
+		qcom_secure_system_heap_create("qcom,secure-touch", NULL,
+					       QCOM_DMA_HEAP_FLAG_CP_TOUCH);
+		qcom_secure_system_heap_create("qcom,secure-bitstream", NULL,
+					       QCOM_DMA_HEAP_FLAG_CP_BITSTREAM);
+		qcom_secure_system_heap_create("qcom,secure-camera", NULL,
+					       QCOM_DMA_HEAP_FLAG_CP_CAMERA);
+		qcom_secure_system_heap_create("qcom,secure-display", NULL,
+					       QCOM_DMA_HEAP_FLAG_CP_SEC_DISPLAY);
+		qcom_secure_system_heap_create("qcom,secure-app", NULL,
+					       QCOM_DMA_HEAP_FLAG_CP_APP);
+		qcom_secure_system_heap_create("qcom,secure-camera-preview", NULL,
+					       QCOM_DMA_HEAP_FLAG_CP_CAMERA_PREVIEW);
+		qcom_secure_system_heap_create("qcom,secure-spss", NULL,
+					       QCOM_DMA_HEAP_FLAG_CP_SPSS_SP);
+		qcom_secure_system_heap_create("qcom,secure-spss-shared", NULL,
+					       QCOM_DMA_HEAP_FLAG_CP_SPSS_SP_SHARED);
+		qcom_secure_system_heap_create("qcom,secure-spss-hlos-shared", NULL,
+					       QCOM_DMA_HEAP_FLAG_CP_SPSS_HLOS_SHARED);
+		qcom_secure_system_heap_create("qcom,secure-cdsp", NULL,
+					       QCOM_DMA_HEAP_FLAG_CP_CDSP);
+		/*
+		 * CP_TZ and CP_MSS_MSA have no legacy ION flag in the 4.19
+		 * ABI, so no /dev/ion client can ask for them; they are not
+		 * created here.  CP_HLOS is not a secure endpoint either: a
+		 * secure heap id carrying it is refused by the compat layer
+		 * rather than being served from ordinary memory.
+		 */
+	}
+
 	heaps = parse_heap_dt(pdev);
 	if (IS_ERR_OR_NULL(heaps))
 		return PTR_ERR(heaps);
