@@ -12,6 +12,7 @@
 #include <linux/delay.h>
 #include <linux/firmware.h>
 #include <linux/interrupt.h>
+#include <linux/jiffies.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/of_address.h>
@@ -24,6 +25,7 @@
 #include <linux/qcom_scm.h>
 #include <linux/regulator/consumer.h>
 #include <linux/remoteproc.h>
+#include <linux/workqueue.h>
 #include <linux/interconnect.h>
 #include <linux/soc/qcom/mdt_loader.h>
 #include <linux/soc/qcom/smem.h>
@@ -79,6 +81,10 @@ struct qcom_adsp {
 	struct device *dev;
 	struct device *minidump_dev;
 	struct rproc *rproc;
+	struct delayed_work firmware_boot;
+	unsigned long firmware_deadline;
+	const char *boot_firmware_name;
+	bool firmware_booted;
 
 	struct qcom_q6v5 q6v5;
 
@@ -1134,6 +1140,35 @@ static const struct dev_pm_ops rproc_adsp_pm_ops = {
 	.restore = qcom_rproc_adsp_driver_restore,
 };
 
+static void adsp_boot_when_firmware_ready(struct work_struct *work)
+{
+	struct qcom_adsp *adsp = container_of(to_delayed_work(work),
+					    struct qcom_adsp, firmware_boot);
+	const struct firmware *fw;
+	int ret;
+
+	/* On boards with a late firmware partition, do not block init or
+	 * consume the only auto-boot attempt before that partition mounts. */
+	ret = request_firmware_direct(&fw, adsp->boot_firmware_name, adsp->dev);
+	if (ret == -ENOENT && time_before(jiffies, adsp->firmware_deadline)) {
+		schedule_delayed_work(&adsp->firmware_boot, HZ);
+		return;
+	}
+	if (ret) {
+		dev_err(adsp->dev, "firmware %s unavailable for automatic boot: %d\n",
+			adsp->boot_firmware_name, ret);
+		return;
+	}
+	release_firmware(fw);
+
+	ret = rproc_boot(adsp->rproc);
+	if (ret)
+		dev_err(adsp->dev, "automatic boot failed after firmware became available: %d\n",
+			ret);
+	else
+		adsp->firmware_booted = true;
+}
+
 static int adsp_probe(struct platform_device *pdev)
 {
 	const struct adsp_data *desc;
@@ -1186,6 +1221,7 @@ static int adsp_probe(struct platform_device *pdev)
 	adsp = (struct qcom_adsp *)rproc->priv;
 	adsp->dev = &pdev->dev;
 	adsp->rproc = rproc;
+	INIT_DELAYED_WORK(&adsp->firmware_boot, adsp_boot_when_firmware_ready);
 	adsp->minidump_id = desc->minidump_id;
 	adsp->pas_id = desc->pas_id;
 	adsp->dtb_pas_id = desc->dtb_pas_id;
@@ -1259,6 +1295,12 @@ static int adsp_probe(struct platform_device *pdev)
 			readl_relaxed(adsp->q6v5.rmb_base + RMB_Q6_BOOT_STATUS_REG))
 		rproc->state = RPROC_DETACHED;
 
+	if (rproc->auto_boot && rproc->state != RPROC_DETACHED &&
+	    of_property_read_bool(pdev->dev.of_node, "qcom,late-firmware-mount")) {
+		adsp->boot_firmware_name = fw_name;
+		rproc->auto_boot = false;
+	}
+
 	timeout_disabled = qcom_pil_timeouts_disabled();
 	qcom_add_glink_subdev(rproc, &adsp->glink_subdev, desc->ssr_name);
 	qcom_add_smd_subdev(rproc, &adsp->smd_subdev);
@@ -1283,6 +1325,11 @@ static int adsp_probe(struct platform_device *pdev)
 	ret = rproc_add(rproc);
 	if (ret)
 		goto destroy_minidump_dev;
+
+	if (adsp->boot_firmware_name) {
+		adsp->firmware_deadline = jiffies + 90 * HZ;
+		schedule_delayed_work(&adsp->firmware_boot, 0);
+	}
 
 	return 0;
 
@@ -1312,6 +1359,10 @@ free_rproc:
 static int adsp_remove(struct platform_device *pdev)
 {
 	struct qcom_adsp *adsp = platform_get_drvdata(pdev);
+
+	cancel_delayed_work_sync(&adsp->firmware_boot);
+	if (adsp->firmware_booted)
+		rproc_shutdown(adsp->rproc);
 
 	if (adsp->dtb_fw_name)
 		kfree_const(adsp->dtb_fw_name);
