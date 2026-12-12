@@ -8130,6 +8130,34 @@ static const struct of_device_id fastrpc_match_table[] = {
 	{}
 };
 
+static u32 fastrpc_iova_size_limit(struct device_node *node)
+{
+	const __be32 *pool;
+	u64 size = 0;
+	int len, addr_cells, size_cells;
+
+	pool = of_get_property(node, "qcom,iommu-dma-addr-pool", &len);
+	if (!pool)
+		return 0x78000000;
+
+	/* The legacy binding used a fixed pair of u32 cells. The DMA
+	 * IOMMU binding encodes the first tuple with the bus cell counts.
+	 */
+	if (len == 2 * sizeof(*pool)) {
+		size = be32_to_cpu(pool[1]);
+	} else {
+		addr_cells = of_n_addr_cells(node);
+		size_cells = of_n_size_cells(node);
+		if (addr_cells > 0 && addr_cells <= 2 &&
+		    size_cells > 0 && size_cells <= 2 &&
+		    len >= (addr_cells + size_cells) * sizeof(*pool) &&
+		    !(len % ((addr_cells + size_cells) * sizeof(*pool))))
+			size = of_read_number(pool + addr_cells, size_cells);
+	}
+
+	return size && size <= U32_MAX ? (u32)size : 0x78000000;
+}
+
 static int fastrpc_cb_probe(struct device *dev)
 {
 	struct fastrpc_channel_ctx *chan = NULL;
@@ -8142,7 +8170,6 @@ static int fastrpc_cb_probe(struct device *dev)
 	const char *name;
 	int err = 0, cid = -1, i = 0;
 	u32 sharedcb_count = 0, j = 0;
-	uint32_t dma_addr_pool[2] = {0, 0};
 
 	VERIFY(err, NULL != (name = of_get_property(dev->of_node,
 					 "label", NULL)));
@@ -8197,10 +8224,7 @@ static int fastrpc_cb_probe(struct device *dev)
 	dma_set_max_seg_size(sess->smmu.dev, 0xffffffffU);
 	dma_set_seg_boundary(sess->smmu.dev, ~0UL);
 
-	of_property_read_u32_array(dev->of_node, "qcom,iommu-dma-addr-pool",
-			dma_addr_pool, 2);
-	me->max_size_limit = (dma_addr_pool[1] == 0 ? 0x78000000 :
-			dma_addr_pool[1]);
+	me->max_size_limit = fastrpc_iova_size_limit(dev->of_node);
 
 	if (of_get_property(dev->of_node, "pd-type", NULL) != NULL) {
 		err = of_property_read_u32(dev->of_node, "pd-type",
