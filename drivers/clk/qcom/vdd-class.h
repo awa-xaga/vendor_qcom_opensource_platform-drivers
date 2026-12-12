@@ -29,6 +29,7 @@ struct clk_vdd_class {
 	int			*level_votes;
 	int			num_levels;
 	int			cur_level;
+	struct device		*pd_dev;
 };
 
 /**

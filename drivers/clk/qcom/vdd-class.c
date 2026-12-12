@@ -5,10 +5,36 @@
 #include <linux/kernel.h>
 #include <linux/regulator/consumer.h>
 #include <linux/device.h>
+#include <linux/pm_domain.h>
+#include <linux/pm_runtime.h>
 
 #include "vdd-class.h"
 
 static DEFINE_MUTEX(vdd_lock);
+
+static int clk_set_vdd_domain_level(struct clk_vdd_class *vdd, int level)
+{
+	struct device *pd = vdd->pd_dev;
+	bool was_on = vdd->cur_level > 0 && vdd->cur_level < vdd->num_levels;
+	int ret;
+
+	ret = dev_pm_genpd_set_performance_state(pd, level ? vdd->vdd_uv[level] : 0);
+	if (ret)
+		return ret;
+
+	if (level && !was_on) {
+		ret = pm_runtime_resume_and_get(pd);
+		if (ret < 0) {
+			dev_pm_genpd_set_performance_state(pd, 0);
+			return ret;
+		}
+	} else if (!level && was_on) {
+		pm_runtime_put_sync(pd);
+	}
+
+	vdd->cur_level = level;
+	return 0;
+}
 
 /*
  * Aggregate the vdd_class level votes and call regulator framework functions
@@ -32,6 +58,9 @@ static int clk_aggregate_vdd(struct clk_vdd_class *vdd_class)
 
 	if (level == cur_lvl)
 		return 0;
+
+	if (vdd_class->pd_dev)
+		return clk_set_vdd_domain_level(vdd_class, level);
 
 	new_base = level * n_reg;
 
@@ -263,6 +292,8 @@ int clk_regulator_init(struct device *dev, const struct qcom_cc_desc *desc)
 
 	for (i = 0; i < desc->num_clk_regulators; i++) {
 		vdd_class = desc->clk_regulators[i];
+		if (vdd_class->pd_dev)
+			continue;
 
 		for (cnt = 0; cnt < vdd_class->num_regulators; cnt++) {
 			if (vdd_class->regulator[cnt])
@@ -311,18 +342,24 @@ int clk_vdd_proxy_vote(struct device *dev, const struct qcom_cc_desc *desc)
 {
 	struct clk_vdd_class *vdd_class;
 	u32 i;
-	int ret = 0;
+	int ret;
 
 	for (i = 0; i < desc->num_clk_regulators; i++) {
 		vdd_class = desc->clk_regulators[i];
 
 		ret = clk_vote_vdd_class_level(vdd_class,
 					       vdd_class->num_levels - 1);
-		if (ret)
-			WARN(ret, "%s failed, ret=%d\n", __func__, ret);
+		if (ret) {
+			while (i) {
+				vdd_class = desc->clk_regulators[--i];
+				clk_unvote_vdd_class_level(vdd_class,
+							   vdd_class->num_levels - 1);
+			}
+			return dev_err_probe(dev, ret, "failed to vote clock proxy voltage\n");
+		}
 	}
 
-	return ret;
+	return 0;
 }
 
 int clk_vdd_proxy_unvote(struct device *dev, const struct qcom_cc_desc *desc)
@@ -342,4 +379,3 @@ int clk_vdd_proxy_unvote(struct device *dev, const struct qcom_cc_desc *desc)
 
 	return ret;
 }
-

@@ -26,6 +26,8 @@
 #include "gdsc.h"
 #include "clk-alpha-pll.h"
 #include "vdd-level-sdm845.h"
+#include <linux/pm_domain.h>
+#include <linux/pm_runtime.h>
 
 static DEFINE_VDD_REGULATORS(vdd_cx, VDD_NUM, 1, vdd_corner);
 static DEFINE_VDD_REGULATORS(vdd_cx_ao, VDD_NUM, 1, vdd_corner);
@@ -1817,6 +1819,22 @@ static struct clk_branch gcc_ddrss_gpu_axi_clk = {
 		.enable_mask = BIT(0),
 		.hw.init = &(struct clk_init_data){
 			.name = "gcc_ddrss_gpu_axi_clk",
+			.ops = &clk_branch2_ops,
+		},
+	},
+};
+
+static struct clk_branch gcc_disp_ahb_clk = {
+	.halt_reg = 0xb00c,
+	.halt_check = BRANCH_HALT,
+	.hwcg_reg = 0xb00c,
+	.hwcg_bit = 1,
+	.clkr = {
+		.enable_reg = 0xb00c,
+		.enable_mask = BIT(0),
+		.hw.init = &(struct clk_init_data){
+			.name = "gcc_disp_ahb_clk",
+			.flags = CLK_IS_CRITICAL,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -3752,6 +3770,7 @@ static struct clk_regmap *gcc_sdm845_clocks[] = {
 	[GCC_CPUSS_RBCPR_CLK] = &gcc_cpuss_rbcpr_clk.clkr,
 	[GCC_CPUSS_RBCPR_CLK_SRC] = &gcc_cpuss_rbcpr_clk_src.clkr,
 	[GCC_DDRSS_GPU_AXI_CLK] = &gcc_ddrss_gpu_axi_clk.clkr,
+	[GCC_DISP_AHB_CLK] = &gcc_disp_ahb_clk.clkr,
 	[GCC_DISP_AXI_CLK] = &gcc_disp_axi_clk.clkr,
 	[GCC_DISP_GPLL0_CLK_SRC] = &gcc_disp_gpll0_clk_src.clkr,
 	[GCC_DISP_GPLL0_DIV_CLK_SRC] = &gcc_disp_gpll0_div_clk_src.clkr,
@@ -3969,6 +3988,12 @@ static struct gdsc *gcc_sdm845_gdscs[] = {
 	[HLOS1_VOTE_MMNOC_MMU_TBU_HF1_GDSC] =
 			&hlos1_vote_mmnoc_mmu_tbu_hf1_gdsc,
 	[HLOS1_VOTE_MMNOC_MMU_TBU_SF_GDSC] = &hlos1_vote_mmnoc_mmu_tbu_sf_gdsc,
+};
+
+/* The OnePlus UFS controller and PHY share a domain; USB uses another. */
+static struct gdsc *gcc_sdm845_storage_usb_gdscs[] = {
+	[UFS_PHY_GDSC] = &ufs_phy_gdsc,
+	[USB30_PRIM_GDSC] = &usb30_prim_gdsc,
 };
 
 static const struct regmap_config gcc_sdm845_regmap_config = {
@@ -4192,6 +4217,33 @@ static void gcc_sdm845_fixup_sdm670(void)
 	gcc_sdcc4_apps_clk_src.clkr.vdd_data.rate_max[VDD_LOWER] = 33333333;
 }
 
+static void gcc_sdm845_detach_vdd_domain(void *data)
+{
+	struct clk_vdd_class *vdd = data;
+
+	if (vdd->cur_level > 0 && vdd->cur_level < vdd->num_levels) {
+		dev_pm_genpd_set_performance_state(vdd->pd_dev, 0);
+		pm_runtime_put_sync(vdd->pd_dev);
+	}
+	dev_pm_domain_detach(vdd->pd_dev, true);
+	vdd->pd_dev = NULL;
+	vdd->cur_level = vdd->num_levels;
+}
+
+static int gcc_sdm845_attach_vdd_domain(struct device *dev,
+				       struct clk_vdd_class *vdd)
+{
+	struct device *pd = dev_pm_domain_attach_by_name(dev, vdd->class_name);
+
+	if (IS_ERR(pd))
+		return PTR_ERR(pd);
+	if (!pd)
+		return -ENODEV;
+
+	vdd->pd_dev = pd;
+	return devm_add_action_or_reset(dev, gcc_sdm845_detach_vdd_domain, vdd);
+}
+
 static int gcc_sdm845_probe(struct platform_device *pdev)
 {
 	struct regmap *regmap;
@@ -4200,6 +4252,16 @@ static int gcc_sdm845_probe(struct platform_device *pdev)
 
 	sdm670 = of_device_is_compatible(pdev->dev.of_node,
 			"qcom,sdm670-gcc");
+
+	if (of_property_match_string(pdev->dev.of_node, "power-domain-names",
+				     "vdd_cx") >= 0) {
+		ret = gcc_sdm845_attach_vdd_domain(&pdev->dev, &vdd_cx);
+		if (ret)
+			return dev_err_probe(&pdev->dev, ret, "attach CX domain\n");
+		ret = gcc_sdm845_attach_vdd_domain(&pdev->dev, &vdd_cx_ao);
+		if (ret)
+			return dev_err_probe(&pdev->dev, ret, "attach CX_AO domain\n");
+	}
 
 	regmap = qcom_cc_map(pdev, &gcc_sdm845_desc);
 	if (IS_ERR(regmap))
@@ -4225,11 +4287,14 @@ static int gcc_sdm845_probe(struct platform_device *pdev)
 	regmap_update_bits(regmap, 0x48190, BIT(0), BIT(0));
 	regmap_update_bits(regmap, 0x48004, BIT(0), BIT(0));
 
-	if (sdm670)
+	if (sdm670) {
 		gcc_sdm845_fixup_sdm670();
-
-	gcc_sdm845_desc.gdscs = NULL;
-	gcc_sdm845_desc.num_gdscs = 0;
+		gcc_sdm845_desc.gdscs = NULL;
+		gcc_sdm845_desc.num_gdscs = 0;
+	} else {
+		gcc_sdm845_desc.gdscs = gcc_sdm845_storage_usb_gdscs;
+		gcc_sdm845_desc.num_gdscs = ARRAY_SIZE(gcc_sdm845_storage_usb_gdscs);
+	}
 
 	ret = qcom_cc_register_rcg_dfs(regmap, gcc_dfs_clocks,
 					ARRAY_SIZE(gcc_dfs_clocks));

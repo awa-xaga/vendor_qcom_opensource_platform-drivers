@@ -7,7 +7,61 @@
 #define __DRIVERS_CLK_QCOM_VDD_LEVEL_SDM845_H
 
 #include <linux/regulator/consumer.h>
+#include <linux/pm_domain.h>
+#include <linux/pm_runtime.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator-levels.h>
+
+#include "vdd-class.h"
+
+static inline void sdm845_detach_vdd_domain(void *data)
+{
+	struct clk_vdd_class *vdd = data;
+
+	if (vdd->cur_level > 0 && vdd->cur_level < vdd->num_levels) {
+		dev_pm_genpd_set_performance_state(vdd->pd_dev, 0);
+		pm_runtime_put_sync(vdd->pd_dev);
+	}
+	/* The platform bus detaches a single, directly attached domain. */
+	if (vdd->pd_dev->bus != &platform_bus_type)
+		dev_pm_domain_detach(vdd->pd_dev, true);
+	vdd->pd_dev = NULL;
+	vdd->cur_level = vdd->num_levels;
+}
+
+static inline int sdm845_attach_vdd_domains(struct device *dev,
+					   const struct qcom_cc_desc *desc)
+{
+	struct clk_vdd_class *vdd;
+	struct device *pd;
+	int i, ret;
+
+	for (i = 0; i < desc->num_clk_regulators; i++) {
+		vdd = desc->clk_regulators[i];
+		if (dev->pm_domain && desc->num_clk_regulators == 1) {
+			if (of_property_match_string(dev->of_node,
+						     "power-domain-names",
+						     vdd->class_name) != 0)
+				return -EINVAL;
+			ret = pm_runtime_set_active(dev);
+			if (ret)
+				return ret;
+			ret = devm_pm_runtime_enable(dev);
+			if (ret)
+				return ret;
+			pd = dev;
+		} else {
+			pd = dev_pm_domain_attach_by_name(dev, vdd->class_name);
+			if (IS_ERR_OR_NULL(pd))
+				return dev_err_probe(dev, pd ? PTR_ERR(pd) : -ENODEV,
+						     "attach %s domain\n", vdd->class_name);
+		}
+		vdd->pd_dev = pd;
+		ret = devm_add_action_or_reset(dev, sdm845_detach_vdd_domain, vdd);
+		if (ret)
+			return ret;
+	}
+	return 0;
+}
 
 enum vdd_levels {
 	VDD_NONE,

@@ -213,6 +213,13 @@ static const struct freq_tbl ftbl_gpu_cc_gmu_clk_src_sdm670[] = {
 	{ }
 };
 
+static const struct freq_tbl ftbl_gpu_cc_gmu_clk_src_sdm845_v2[] = {
+	F(19200000, P_BI_TCXO, 1, 0, 0),
+	F(200000000, P_GPLL0_OUT_MAIN_DIV, 1.5, 0, 0),
+	F(500000000, P_GPU_CC_PLL1_OUT_MAIN, 1, 0, 0),
+	{ }
+};
+
 static struct clk_rcg2 gpu_cc_gmu_clk_src = {
 	.cmd_rcgr = 0x1120,
 	.mnd_width = 0,
@@ -259,6 +266,18 @@ static const struct freq_tbl ftbl_gpu_cc_gx_gfx3d_clk_src_sdm670[] = {
 	F(700000000, P_CRC_DIV,  1, 0, 0),
 	F(750000000, P_CRC_DIV,  1, 0, 0),
 	F(780000000, P_CRC_DIV,  1, 0, 0),
+	{ }
+};
+
+static const struct freq_tbl ftbl_gpu_cc_gx_gfx3d_clk_src_sdm845_v2[] = {
+	F(180000000, P_CRC_DIV, 1, 0, 0),
+	F(257000000, P_CRC_DIV, 1, 0, 0),
+	F(342000000, P_CRC_DIV, 1, 0, 0),
+	F(414000000, P_CRC_DIV, 1, 0, 0),
+	F(520000000, P_CRC_DIV, 1, 0, 0),
+	F(596000000, P_CRC_DIV, 1, 0, 0),
+	F(675000000, P_CRC_DIV, 1, 0, 0),
+	F(710000000, P_CRC_DIV, 1, 0, 0),
 	{ }
 };
 
@@ -543,11 +562,29 @@ static struct qcom_cc_desc gpu_cc_sdm845_desc = {
 };
 
 static const struct of_device_id gpu_cc_sdm845_match_table[] = {
+	{ .compatible = "qcom,gpucc-sdm845-v2" },
 	{ .compatible = "qcom,sdm845-gpucc" },
 	{ .compatible = "qcom,sdm670-gpucc" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, gpu_cc_sdm845_match_table);
+
+static void gpu_cc_sdm845_fixup_sdm845_v2(void)
+{
+	unsigned long *rates = gpu_cc_gx_gfx3d_clk_src.clkr.vdd_data.rate_max;
+
+	gpu_cc_gmu_clk_src.freq_tbl = ftbl_gpu_cc_gmu_clk_src_sdm845_v2;
+	gpu_cc_gmu_clk_src.clkr.vdd_data.rate_max[VDD_LOW] = 500000000;
+	gpu_cc_gx_gfx3d_clk_src.freq_tbl = ftbl_gpu_cc_gx_gfx3d_clk_src_sdm845_v2;
+	rates[VDD_GX_MIN] = 180000000;
+	rates[VDD_GX_LOWER] = 257000000;
+	rates[VDD_GX_LOW] = 342000000;
+	rates[VDD_GX_LOW_L1] = 414000000;
+	rates[VDD_GX_NOMINAL] = 520000000;
+	rates[VDD_GX_NOMINAL_L1] = 596000000;
+	rates[VDD_GX_HIGH] = 675000000;
+	rates[VDD_GX_HIGH_L1] = 710000000;
+}
 
 static void gpu_cc_sdm845_fixup_sdm670(void)
 {
@@ -583,6 +620,12 @@ static int gpu_cc_sdm845_probe(struct platform_device *pdev)
 	sdm670 = of_device_is_compatible(pdev->dev.of_node,
 			"qcom,sdm670-gpucc");
 
+	if (of_property_read_bool(pdev->dev.of_node, "power-domain-names")) {
+		ret = sdm845_attach_vdd_domains(&pdev->dev, &gpu_cc_sdm845_desc);
+		if (ret)
+			return ret;
+	}
+
 	regmap = qcom_cc_map(pdev, &gpu_cc_sdm845_desc);
 	if (IS_ERR(regmap))
 		return PTR_ERR(regmap);
@@ -596,6 +639,9 @@ static int gpu_cc_sdm845_probe(struct platform_device *pdev)
 
 	if (sdm670)
 		gpu_cc_sdm845_fixup_sdm670();
+	else if (of_device_is_compatible(pdev->dev.of_node,
+			"qcom,gpucc-sdm845-v2"))
+		gpu_cc_sdm845_fixup_sdm845_v2();
 
 	gpu_cc_sdm845_desc.gdscs = NULL;
 	gpu_cc_sdm845_desc.num_gdscs = 0;

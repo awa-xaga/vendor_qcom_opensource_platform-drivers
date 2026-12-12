@@ -359,6 +359,19 @@ static const struct freq_tbl ftbl_disp_cc_mdss_mdp_clk_src[] = {
 	{ }
 };
 
+static const struct freq_tbl ftbl_disp_cc_mdss_mdp_clk_src_sdm845_v2[] = {
+	F(19200000, P_BI_TCXO, 1, 0, 0),
+	F(85714286, P_GPLL0_OUT_MAIN, 7, 0, 0),
+	F(100000000, P_GPLL0_OUT_MAIN, 6, 0, 0),
+	F(150000000, P_GPLL0_OUT_MAIN, 4, 0, 0),
+	F(171428571, P_GPLL0_OUT_MAIN, 3.5, 0, 0),
+	F(200000000, P_GPLL0_OUT_MAIN, 3, 0, 0),
+	F(300000000, P_GPLL0_OUT_MAIN, 2, 0, 0),
+	F(344000000, P_DISP_CC_PLL0_OUT_MAIN, 2.5, 0, 0),
+	F(430000000, P_DISP_CC_PLL0_OUT_MAIN, 2, 0, 0),
+	{ }
+};
+
 static const struct freq_tbl ftbl_disp_cc_mdss_mdp_clk_src_sdm670[] = {
 	F(19200000, P_BI_TCXO, 1, 0, 0),
 	F(85714286, P_GPLL0_OUT_MAIN, 7, 0, 0),
@@ -455,7 +468,7 @@ static const struct freq_tbl ftbl_disp_cc_mdss_rot_clk_src[] = {
 	{ }
 };
 
-static const struct freq_tbl ftbl_disp_cc_mdss_rot_clk_src_sdm670[] = {
+static const struct freq_tbl ftbl_disp_cc_mdss_rot_clk_src_sdm845_v2[] = {
 	F(19200000, P_BI_TCXO, 1, 0, 0),
 	F(171428571, P_GPLL0_OUT_MAIN, 3.5, 0, 0),
 	F(300000000, P_GPLL0_OUT_MAIN, 2, 0, 0),
@@ -1015,32 +1028,34 @@ static struct qcom_cc_desc disp_cc_sdm845_desc = {
 };
 
 static const struct of_device_id disp_cc_sdm845_match_table[] = {
+	{ .compatible = "qcom,dispcc-sdm845-v2" },
 	{ .compatible = "qcom,sdm845-dispcc" },
 	{ .compatible = "qcom,sdm670-dispcc" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, disp_cc_sdm845_match_table);
 
-static void disp_cc_sdm845_fixup_sdm670(void)
+static void disp_cc_sdm845_fixup_v2(bool sdm670)
 {
 	disp_cc_mdss_byte0_clk_src.clkr.vdd_data.rate_max[VDD_LOWER] =
 		180000000;
 	disp_cc_mdss_byte0_clk_src.clkr.vdd_data.rate_max[VDD_LOW] =
 		275000000;
 	disp_cc_mdss_byte0_clk_src.clkr.vdd_data.rate_max[VDD_LOW_L1] =
-		358000000;
+		sdm670 ? 358000000 : 328580000;
 	disp_cc_mdss_byte1_clk_src.clkr.vdd_data.rate_max[VDD_LOWER] =
 		180000000;
 	disp_cc_mdss_byte1_clk_src.clkr.vdd_data.rate_max[VDD_LOW] =
 		275000000;
 	disp_cc_mdss_byte1_clk_src.clkr.vdd_data.rate_max[VDD_LOW_L1] =
-		358000000;
+		sdm670 ? 358000000 : 328580000;
 	disp_cc_mdss_dp_pixel1_clk_src.clkr.vdd_data.rate_max[VDD_LOW] =
 		337500000;
 	disp_cc_mdss_dp_pixel_clk_src.clkr.vdd_data.rate_max[VDD_LOW] =
 		337500000;
 	disp_cc_mdss_mdp_clk_src.freq_tbl =
-		ftbl_disp_cc_mdss_mdp_clk_src_sdm670;
+		sdm670 ? ftbl_disp_cc_mdss_mdp_clk_src_sdm670 :
+			 ftbl_disp_cc_mdss_mdp_clk_src_sdm845_v2;
 	disp_cc_mdss_mdp_clk_src.clkr.vdd_data.rate_max[VDD_LOWER] =
 		171428571;
 	disp_cc_mdss_mdp_clk_src.clkr.vdd_data.rate_max[VDD_LOW_L1] =
@@ -1060,7 +1075,7 @@ static void disp_cc_sdm845_fixup_sdm670(void)
 	disp_cc_mdss_pclk1_clk_src.clkr.vdd_data.rate_max[VDD_LOW_L1] =
 		430000000;
 	disp_cc_mdss_rot_clk_src.freq_tbl =
-		ftbl_disp_cc_mdss_rot_clk_src_sdm670;
+		ftbl_disp_cc_mdss_rot_clk_src_sdm845_v2;
 	disp_cc_mdss_rot_clk_src.clkr.vdd_data.rate_max[VDD_LOWER] =
 		171428571;
 	disp_cc_mdss_rot_clk_src.clkr.vdd_data.rate_max[VDD_LOW_L1] =
@@ -1083,13 +1098,23 @@ static int disp_cc_sdm845_probe(struct platform_device *pdev)
 	if (IS_ERR(regmap))
 		return PTR_ERR(regmap);
 
-	if (sdm670)
-		disp_cc_sdm845_fixup_sdm670();
+	if (sdm670 || of_device_is_compatible(pdev->dev.of_node,
+					      "qcom,dispcc-sdm845-v2"))
+		disp_cc_sdm845_fixup_v2(sdm670);
 
-	disp_cc_sdm845_desc.gdscs = NULL;
-	disp_cc_sdm845_desc.num_gdscs = 0;
+	/* The OnePlus DT uses this controller as the MDSS GDSC provider. */
+	if (of_property_read_bool(pdev->dev.of_node, "power-domain-names")) {
+		ret = sdm845_attach_vdd_domains(&pdev->dev, &disp_cc_sdm845_desc);
+		if (ret)
+			return ret;
+		disp_cc_sdm845_desc.gdscs = disp_cc_sdm845_gdscs;
+		disp_cc_sdm845_desc.num_gdscs = ARRAY_SIZE(disp_cc_sdm845_gdscs);
+	} else {
+		disp_cc_sdm845_desc.gdscs = NULL;
+		disp_cc_sdm845_desc.num_gdscs = 0;
+	}
 
-	/* 960 MHz Configuration*/
+	/* 860 MHz PLL0 configuration. */
 	disp_cc_pll0_config.l = 0x2c;
 	disp_cc_pll0_config.alpha = 0xcaaa;
 
