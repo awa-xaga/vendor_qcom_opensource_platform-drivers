@@ -84,6 +84,12 @@ config PHY_QCOM_UFS_V3
 	help
 	  Support for 11nm UFS QMP phy present on QCOM chipsets.
 
+config PHY_QCOM_UFS_V3_SDM845
+	tristate "Qualcomm SDM845 UFS QMP v3 PHY"
+	help
+	  Support for the production SDM845 UFS PHY and its two-lane
+	  calibration sequence with the Qualcomm UFS host driver.
+
 config PHY_QCOM_UFS_QRBTC_SDM845
 	tristate "Qualcomm Technologies, Inc. UFS Presil Phy Driver"
 	depends on PHY_QCOM_UFS && REGULATOR_STUB

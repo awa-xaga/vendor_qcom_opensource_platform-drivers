@@ -16,28 +16,41 @@
 
 #define UFS_PHY_NAME "ufs_phy_qmp_v3"
 
+static inline void ufs_qcom_phy_qmp_v3_start_serdes(struct ufs_qcom_phy *phy);
+static int ufs_qcom_phy_qmp_v3_is_pcs_ready(struct ufs_qcom_phy *phy);
+
 static
-int ufs_qcom_phy_qmp_v3_phy_calibrate(struct ufs_qcom_phy *ufs_qcom_phy,
-					bool is_rate_B, bool is_g4)
+int ufs_qcom_phy_qmp_v3_phy_calibrate(struct phy *generic_phy)
 {
+	struct ufs_qcom_phy *phy = get_ufs_qcom_phy(generic_phy);
+	int ret;
+
+	ret = reset_control_assert(phy->ufs_reset);
+	if (ret)
+		return ret;
+
 	/*
 	 * Writing PHY calibration in this order:
 	 * 1. Write Rate-A calibration first (1-lane mode).
 	 * 2. Write 2nd lane configuration if needed.
 	 * 3. Write Rate-B calibration overrides
 	 */
-	ufs_qcom_phy_write_tbl(ufs_qcom_phy, phy_cal_table_rate_A,
+	ufs_qcom_phy_write_tbl(phy, phy_cal_table_rate_A,
 			       ARRAY_SIZE(phy_cal_table_rate_A));
-	if (ufs_qcom_phy->lanes_per_direction == 2)
-		ufs_qcom_phy_write_tbl(ufs_qcom_phy, phy_cal_table_2nd_lane,
+	if (phy->lanes_per_direction == 2)
+		ufs_qcom_phy_write_tbl(phy, phy_cal_table_2nd_lane,
 				       ARRAY_SIZE(phy_cal_table_2nd_lane));
-	if (is_rate_B)
-		ufs_qcom_phy_write_tbl(ufs_qcom_phy, phy_cal_table_rate_B,
+	if (phy->mode == PHY_MODE_UFS_HS_B)
+		ufs_qcom_phy_write_tbl(phy, phy_cal_table_rate_B,
 				       ARRAY_SIZE(phy_cal_table_rate_B));
 	/* flush buffered writes */
 	mb();
 
-	return 0;
+	ret = reset_control_deassert(phy->ufs_reset);
+	if (ret)
+		return ret;
+	ufs_qcom_phy_qmp_v3_start_serdes(phy);
+	return ufs_qcom_phy_qmp_v3_is_pcs_ready(phy);
 }
 
 static int ufs_qcom_phy_qmp_v3_init(struct phy *generic_phy)
@@ -45,6 +58,10 @@ static int ufs_qcom_phy_qmp_v3_init(struct phy *generic_phy)
 	struct ufs_qcom_phy_qmp_v3 *phy = phy_get_drvdata(generic_phy);
 	struct ufs_qcom_phy *phy_common = &phy->common_cfg;
 	int err;
+
+	err = ufs_qcom_phy_get_reset(phy_common);
+	if (err)
+		return err;
 
 	err = ufs_qcom_phy_init_clks(phy_common);
 	if (err) {
@@ -64,8 +81,13 @@ out:
 	return err;
 }
 
-static int ufs_qcom_phy_qmp_v3_exit(struct phy *generic_phy)
+static int ufs_qcom_phy_qmp_v3_set_mode(struct phy *generic_phy,
+					     enum phy_mode mode, int submode)
 {
+	struct ufs_qcom_phy *phy = get_ufs_qcom_phy(generic_phy);
+
+	phy->mode = mode;
+	phy->submode = submode;
 	return 0;
 }
 
@@ -164,16 +186,16 @@ static void ufs_qcom_phy_qmp_v3_dbg_register_dump(struct ufs_qcom_phy *phy)
 					"PHY TX1 Registers ");
 }
 
-struct phy_ops ufs_qcom_phy_qmp_v3_phy_ops = {
+static const struct phy_ops ufs_qcom_phy_qmp_v3_phy_ops = {
 	.init		= ufs_qcom_phy_qmp_v3_init,
-	.exit		= ufs_qcom_phy_qmp_v3_exit,
+	.set_mode	= ufs_qcom_phy_qmp_v3_set_mode,
+	.calibrate	= ufs_qcom_phy_qmp_v3_phy_calibrate,
 	.power_on	= ufs_qcom_phy_power_on,
 	.power_off	= ufs_qcom_phy_power_off,
 	.owner		= THIS_MODULE,
 };
 
-struct ufs_qcom_phy_specific_ops phy_v3_ops = {
-	.calibrate_phy		= ufs_qcom_phy_qmp_v3_phy_calibrate,
+static struct ufs_qcom_phy_specific_ops phy_v3_ops = {
 	.start_serdes		= ufs_qcom_phy_qmp_v3_start_serdes,
 	.is_physical_coding_sublayer_ready = ufs_qcom_phy_qmp_v3_is_pcs_ready,
 	.set_tx_lane_enable	= ufs_qcom_phy_qmp_v3_set_tx_lane_enable,
@@ -207,7 +229,7 @@ static int ufs_qcom_phy_qmp_v3_probe(struct platform_device *pdev)
 
 	phy_set_drvdata(generic_phy, phy);
 
-	strlcpy(phy->common_cfg.name, UFS_PHY_NAME,
+	strscpy(phy->common_cfg.name, UFS_PHY_NAME,
 		sizeof(phy->common_cfg.name));
 
 out:
