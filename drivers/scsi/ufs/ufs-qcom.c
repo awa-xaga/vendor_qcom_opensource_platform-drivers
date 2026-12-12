@@ -13,6 +13,8 @@
 #include <linux/gpio/consumer.h>
 #include <linux/reset-controller.h>
 #include <linux/interconnect.h>
+#include <linux/dma-map-ops.h>
+#include <linux/iommu.h>
 #include <linux/phy/phy-qcom-ufs.h>
 #include <linux/clk/qcom.h>
 #include <linux/devfreq.h>
@@ -1813,7 +1815,7 @@ static int ufs_qcom_get_ib_ab(struct ufs_qcom_host *host, int index,
 	if (!host->qbsd)
 		return -EINVAL;
 
-	if (index > host->qbsd->num_usecase)
+	if (index < 0 || index >= host->qbsd->num_usecase)
 		return -EINVAL;
 
 	usecase = host->qbsd->usecase;
@@ -1849,38 +1851,51 @@ static int ufs_qcom_get_ib_ab(struct ufs_qcom_host *host, int index,
 
 static int __ufs_qcom_set_bus_vote(struct ufs_qcom_host *host, int vote)
 {
-	int err = 0;
+	int err, undo, old_vote;
 	struct qcom_bus_scale_data *d = host->qbsd;
-	struct qcom_bus_vectors path0, path1;
+	struct qcom_bus_vectors path0, path1, old_path0 = {}, old_path1;
 	struct device *dev = host->hba->dev;
 
+	mutex_lock(&host->bus_vote.lock);
 	err = ufs_qcom_get_ib_ab(host, vote, &path0, &path1);
-	if (err) {
-		ufs_qcom_msg(ERR, dev, "Error: failed (%d) to get ib/ab\n",
-			err);
-		return err;
+	if (err)
+		goto out;
+	/* A new ICC path has no request; this need not equal its MIN row. */
+	old_vote = host->bus_vote.ddr_vote;
+	if (old_vote >= 0) {
+		err = ufs_qcom_get_ib_ab(host, old_vote,
+					 &old_path0, &old_path1);
+		if (err)
+			goto out;
 	}
 
 	ufs_qcom_msg(DBG, dev, "Setting vote: %d: ufs-ddr: ab: %llu ib: %llu\n", vote,
 		path0.ab, path0.ib);
 	err = icc_set_bw(d->ufs_ddr, path0.ab, path0.ib);
 	if (err) {
-		ufs_qcom_msg(ERR, dev, "Error: failed setting (%s) bus vote\n", err,
-			UFS_DDR);
-		return err;
+		dev_err(dev, "%s bandwidth vote failed: %d\n", UFS_DDR, err);
+		goto out;
 	}
+	host->bus_vote.ddr_vote = vote;
 
 	ufs_qcom_msg(DBG, dev, "Setting: cpu-ufs: ab: %llu ib: %llu\n", path1.ab,
 		path1.ib);
 	err = icc_set_bw(d->cpu_ufs, path1.ab, path1.ib);
 	if (err) {
-		ufs_qcom_msg(ERR, dev, "Error: failed setting (%s) bus vote\n", err,
-			CPU_UFS);
-		return err;
+		dev_err(dev, "%s bandwidth vote failed: %d\n", CPU_UFS, err);
+		/* icc_set_bw() restores the failed path's own previous request. */
+		undo = icc_set_bw(d->ufs_ddr, old_path0.ab, old_path0.ib);
+		if (undo)
+			dev_err(dev, "%s bandwidth rollback failed: %d\n", UFS_DDR, undo);
+		else
+			host->bus_vote.ddr_vote = old_vote;
+		goto out;
 	}
 
 	host->bus_vote.curr_vote = vote;
 
+out:
+	mutex_unlock(&host->bus_vote.lock);
 	return err;
 }
 
@@ -1889,6 +1904,9 @@ static int ufs_qcom_update_bus_bw_vote(struct ufs_qcom_host *host)
 	int vote;
 	int err = 0;
 	char mode[BUS_VECTOR_NAME_LEN];
+
+	if (!host->qbsd)
+		return 0;
 
 	ufs_qcom_get_speed_mode(&host->dev_req_params, mode);
 
@@ -1915,13 +1933,13 @@ static int ufs_qcom_set_bus_vote(struct ufs_hba *hba, bool on)
 	 * This ufs_qcom_set_bus_vote() shall be called from
 	 * ufs_qcom_init() after init is done.
 	 */
-	if (!host)
+	if (!host || !host->qbsd)
 		return 0;
 
 	if (on) {
 		vote = host->bus_vote.saved_vote;
 		if (vote == host->bus_vote.min_bw_vote)
-			ufs_qcom_update_bus_bw_vote(host);
+			return ufs_qcom_update_bus_bw_vote(host);
 	} else {
 		vote = host->bus_vote.min_bw_vote;
 	}
@@ -1965,80 +1983,63 @@ static struct qcom_bus_scale_data *ufs_qcom_get_bus_scale_data(struct device
 							       *dev)
 
 {
-	struct platform_device *pdev = to_platform_device(dev);
 	struct device_node *of_node = dev->of_node;
 	struct qcom_bus_scale_data *qsd;
 	struct qcom_bus_path *usecase = NULL;
 	int ret = 0, i = 0, j, num_paths, len;
-	const uint32_t *vec_arr = NULL;
-	bool mem_err = false;
-
-	if (!pdev) {
-		ufs_qcom_msg(ERR, dev, "Null platform device!\n");
-		return NULL;
-	}
+	const __be32 *vec_arr;
 
 	qsd = devm_kzalloc(dev, sizeof(struct qcom_bus_scale_data), GFP_KERNEL);
 	if (!qsd)
-		return NULL;
+		return ERR_PTR(-ENOMEM);
 
 	ret = of_property_read_string(of_node, "qcom,ufs-bus-bw,name",
 				      &qsd->name);
 	if (ret) {
 		ufs_qcom_msg(ERR, dev, "Error: (%d) Bus name missing!\n", ret);
-		return NULL;
+		return ERR_PTR(ret);
 	}
 
 	ret = of_property_read_u32(of_node, "qcom,ufs-bus-bw,num-cases",
 		&qsd->num_usecase);
-	if (ret) {
-		ufs_qcom_msg(ERR, NULL, "Error: num-usecases not found\n");
-		goto err;
-	}
-
-	usecase = devm_kzalloc(dev, (sizeof(struct qcom_bus_path) *
-				   qsd->num_usecase), GFP_KERNEL);
-	if (!usecase)
-		return NULL;
+	if (ret)
+		return ERR_PTR(ret);
 
 	ret = of_property_read_u32(of_node, "qcom,ufs-bus-bw,num-paths",
 				   &num_paths);
-	if (ret) {
-		ufs_qcom_msg(ERR, NULL, "Error: num_paths not found\n");
-		return NULL;
-	}
+	if (ret)
+		return ERR_PTR(ret);
 
 	vec_arr = of_get_property(of_node, "qcom,ufs-bus-bw,vectors-KBps",
 				  &len);
 	if (vec_arr == NULL) {
-		ufs_qcom_msg(ERR, NULL, "Error: Vector array not found\n");
-		return NULL;
+		return ERR_PTR(-EINVAL);
 	}
+	if (num_paths != 2 || !qsd->num_usecase ||
+	    len % (4 * sizeof(*vec_arr)) ||
+	    len / (4 * sizeof(*vec_arr)) != qsd->num_usecase ||
+	    of_property_count_strings(of_node, "qcom,bus-vector-names") !=
+	    qsd->num_usecase) {
+		dev_err(dev, "Invalid UFS bandwidth table dimensions\n");
+		return ERR_PTR(-EINVAL);
+	}
+	usecase = devm_kcalloc(dev, qsd->num_usecase, sizeof(*usecase), GFP_KERNEL);
+	if (!usecase)
+		return ERR_PTR(-ENOMEM);
 
 	for (i = 0; i < qsd->num_usecase; i++) {
 		usecase[i].num_paths = num_paths;
 		usecase[i].vec = devm_kzalloc(dev, num_paths *
 					      sizeof(struct qcom_bus_vectors),
 					      GFP_KERNEL);
-		if (!usecase[i].vec) {
-			mem_err = true;
-			ufs_qcom_msg(ERR, dev, "Error: Failed to alloc mem for vectors\n");
-			goto err;
-		}
+		if (!usecase[i].vec)
+			return ERR_PTR(-ENOMEM);
 
 		for (j = 0; j < num_paths; j++) {
-			uint32_t tab;
 			int idx = ((i * num_paths) + j) * 2;
 
-			tab = vec_arr[idx];
-			usecase[i].vec[j].ab = ((tab & 0xff000000) >> 24) |
-				((tab & 0x00ff0000) >> 8) |
-				((tab & 0x0000ff00) << 8) | (tab << 24);
-
-			tab = vec_arr[idx + 1];
-			usecase[i].vec[j].ib = ((tab & 0xff000000) >> 24) |
-				((tab & 0x00ff0000) >> 8) |
-				((tab & 0x0000ff00) << 8) | (tab << 24);
+			usecase[i].vec[j].ab = be32_to_cpu(vec_arr[idx]);
+			usecase[i].vec[j].ib = be32_to_cpu(vec_arr[idx + 1]);
 
 			ufs_qcom_msg(DBG, dev, "ab: %llu ib:%llu [i]: %d [j]: %d\n",
 				usecase[i].vec[j].ab, usecase[i].vec[j].ib, i,
@@ -2048,8 +2049,6 @@ static struct qcom_bus_scale_data *ufs_qcom_get_bus_scale_data(struct device
 
 	qsd->usecase = usecase;
 	return qsd;
-err:
-	return NULL;
 }
 
 
@@ -2072,34 +2071,68 @@ static void ufs_qcom_enable_crash_on_err(struct ufs_hba *hba)
 
 static int ufs_qcom_bus_register(struct ufs_qcom_host *host)
 {
-	int err = 0;
+	int err, startup;
 	struct device *dev = host->hba->dev;
 	struct qcom_bus_scale_data *qsd;
 
-	qsd = ufs_qcom_get_bus_scale_data(dev);
-	if (!qsd) {
-		ufs_qcom_msg(ERR, dev, "Failed: getting bus_scale data\n");
+	/* Some platforms have no ICC bandwidth table or paths. */
+	if (!of_find_property(dev->of_node, "interconnects", NULL) &&
+	    !of_find_property(dev->of_node, "qcom,ufs-bus-bw,name", NULL))
 		return 0;
-	}
-	host->qbsd = qsd;
 
-	qsd->ufs_ddr = of_icc_get(dev, UFS_DDR);
+	qsd = ufs_qcom_get_bus_scale_data(dev);
+	if (IS_ERR(qsd))
+		return dev_err_probe(dev, PTR_ERR(qsd), "invalid UFS bandwidth table\n");
+
+	qsd->ufs_ddr = devm_of_icc_get(dev, UFS_DDR);
 	if (IS_ERR(qsd->ufs_ddr)) {
 		ufs_qcom_msg(ERR, dev, "Error: (%d) failed getting %s path\n",
 			PTR_ERR(qsd->ufs_ddr), UFS_DDR);
 		return PTR_ERR(qsd->ufs_ddr);
 	}
 
-	qsd->cpu_ufs = of_icc_get(dev, CPU_UFS);
+	qsd->cpu_ufs = devm_of_icc_get(dev, CPU_UFS);
 	if (IS_ERR(qsd->cpu_ufs)) {
 		ufs_qcom_msg(ERR, dev, "Error: (%d) failed getting %s path\n",
 			PTR_ERR(qsd->cpu_ufs), CPU_UFS);
 		return PTR_ERR(qsd->cpu_ufs);
 	}
+	if (!qsd->ufs_ddr || !qsd->cpu_ufs)
+		return dev_err_probe(dev, -EINVAL, "missing UFS interconnect paths\n");
 
 	/* cache the vote index for minimum and maximum bandwidth */
 	host->bus_vote.min_bw_vote = ufs_qcom_get_bus_vote(host, "MIN");
 	host->bus_vote.max_bw_vote = ufs_qcom_get_bus_vote(host, "MAX");
+	/* The link starts in PWM G1 with one lane, not the idle MIN case. */
+	startup = ufs_qcom_get_bus_vote(host, "PWM_G1_L1");
+	if (host->bus_vote.min_bw_vote < 0 || host->bus_vote.max_bw_vote < 0 || startup < 0)
+		return dev_err_probe(dev, -EINVAL, "missing UFS MIN, MAX or startup bandwidth case\n");
+
+	mutex_init(&host->bus_vote.lock);
+	host->bus_vote.curr_vote = -1;
+	host->bus_vote.ddr_vote = -1;
+	host->qbsd = qsd;
+	err = __ufs_qcom_set_bus_vote(host, startup);
+	if (err)
+		return dev_err_probe(dev, err, "failed to set UFS startup bandwidth\n");
+	host->bus_vote.saved_vote = startup;
+	return 0;
+}
+
+static void ufs_qcom_bus_remove_sysfs(void *data)
+{
+	struct ufs_qcom_host *host = data;
+
+	device_remove_file(host->hba->dev, &host->bus_vote.max_bus_bw);
+}
+
+static void ufs_qcom_bus_init_sysfs(struct ufs_qcom_host *host)
+{
+	struct device *dev = host->hba->dev;
+	int err;
+
+	if (!host->qbsd)
+		return;
 
 	host->bus_vote.max_bus_bw.show = show_ufs_to_mem_max_bus_bw;
 	host->bus_vote.max_bus_bw.store = store_ufs_to_mem_max_bus_bw;
@@ -2107,10 +2140,11 @@ static int ufs_qcom_bus_register(struct ufs_qcom_host *host)
 	host->bus_vote.max_bus_bw.attr.name = "max_bus_bw";
 	host->bus_vote.max_bus_bw.attr.mode = 0644;
 	err = device_create_file(dev, &host->bus_vote.max_bus_bw);
+	if (!err)
+		err = devm_add_action_or_reset(dev, ufs_qcom_bus_remove_sysfs, host);
 	if (err)
 		ufs_qcom_msg(ERR, dev, "Error: (%d) Failed to create sysfs entries\n",
 			err);
-	return 0;
 }
 
 static void ufs_qcom_dev_ref_clk_ctrl(struct ufs_qcom_host *host, bool enable)
@@ -2602,6 +2636,8 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 	case PRE_CHANGE:
 		if (on) {
 			err = ufs_qcom_set_bus_vote(hba, true);
+			if (err)
+				return err;
 			if (ufs_qcom_is_link_hibern8(hba)) {
 				err = ufs_qcom_enable_lane_clks(host);
 				if (err) {
@@ -2779,6 +2815,7 @@ static int ufs_qcom_parse_reg_info(struct ufs_qcom_host *host, char *name,
 		ret = PTR_ERR(vreg->reg);
 		ufs_qcom_msg(ERR, dev, "%s: %s get failed, err=%d\n",
 			__func__, vreg->name, ret);
+		goto out;
 	}
 
 	snprintf(prop_name, MAX_PROP_SIZE, "%s-min-uV", name);
@@ -3925,9 +3962,11 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 	ufs_qcom_setup_max_hs_gear(host);
 
 	/* Register vdd_hba vreg callback */
-	host->vdd_hba_reg_nb.notifier_call = ufs_qcom_vdd_hba_reg_notifier;
-	devm_regulator_register_notifier(hba->vreg_info.vdd_hba->reg,
-					 &host->vdd_hba_reg_nb);
+	if (hba->vreg_info.vdd_hba) {
+		host->vdd_hba_reg_nb.notifier_call = ufs_qcom_vdd_hba_reg_notifier;
+		devm_regulator_register_notifier(hba->vreg_info.vdd_hba->reg,
+						 &host->vdd_hba_reg_nb);
+	}
 
 	/* update phy revision information before calling phy_init() */
 	err = ufs_qcom_phy_save_controller_version(host->generic_phy,
@@ -3940,6 +3979,8 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	err = ufs_qcom_parse_reg_info(host, "qcom,vddp-ref-clk",
 				      &host->vddp_ref_clk);
+	if (err && err != -ENODEV)
+		goto out_variant_clear;
 
 	err = phy_init(host->generic_phy);
 	if (err) {
@@ -3960,6 +4001,8 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	err = ufs_qcom_parse_reg_info(host, "qcom,vccq-parent",
 				      &host->vccq_parent);
+	if (err && err != -ENODEV)
+		goto out_disable_vddp;
 	if (host->vccq_parent) {
 		err = ufs_qcom_enable_vreg(dev, host->vccq_parent);
 		if (err) {
@@ -3986,8 +4029,6 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 	ufs_qcom_parse_limits(host);
 	ufs_qcom_parse_g4_workaround_flag(host);
 	ufs_qcom_parse_lpm(host);
-	if (host->disable_lpm)
-		pm_runtime_forbid(host->hba->dev);
 
 	ufs_qcom_parse_wb(host);
 	ufs_qcom_set_caps(hba);
@@ -3999,7 +4040,7 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	err = ufs_qcom_ice_init(host);
 	if (err)
-		goto out_variant_clear;
+		goto out_disable_vccq_parent;
 
 	/*
 	 * Instantiate crypto capabilities for wrapped keys.
@@ -4009,7 +4050,8 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 	 */
 	ufshcd_qti_hba_init_crypto_capabilities(hba);
 
-	ufs_qcom_set_bus_vote(hba, true);
+	if (host->disable_lpm)
+		pm_runtime_forbid(host->hba->dev);
 	/* enable the device ref clock for HS mode*/
 	if (ufshcd_is_hs_mode(&hba->pwr_info))
 		ufs_qcom_dev_ref_clk_ctrl(host, true);
@@ -4026,6 +4068,7 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 		err = 0;
 	}
 
+	ufs_qcom_bus_init_sysfs(host);
 	ufs_qcom_init_sysfs(hba);
 
 	/* Provide SCSI host ioctl API */
@@ -5563,6 +5606,25 @@ static int ufs_qcom_read_boot_config(struct platform_device *pdev)
 	return is_bootdevice_ufs;
 }
 
+static int ufs_qcom_check_dma(struct device *dev)
+{
+	struct iommu_domain *domain;
+
+	if (!of_device_is_compatible(dev->of_node, "qcom,sdm845-ufshc") ||
+	    !of_find_property(dev->of_node, "iommus", NULL))
+		return 0;
+
+	/*
+	 * Platform DMA configuration has already run. Do not fall back to
+	 * direct DMA if OF ignored an IOMMU error or DMA ops setup failed.
+	 */
+	domain = iommu_get_domain_for_dev(dev);
+	if (!domain || !iommu_is_dma_domain(domain) || !get_dma_ops(dev))
+		return dev_err_probe(dev, -ENODEV, "SDM845 UFS needs a translated DMA domain\n");
+
+	return 0;
+}
+
 /**
  * ufs_qcom_probe - probe routine of the driver
  * @pdev: pointer to Platform device handle
@@ -5613,6 +5675,10 @@ static int ufs_qcom_probe(struct platform_device *pdev)
 		err = -EPROBE_DEFER;
 		return err;
 	}
+
+	err = ufs_qcom_check_dma(dev);
+	if (err)
+		return err;
 
 	/* Perform generic probe */
 	err = ufshcd_pltfrm_init(pdev, &ufs_hba_qcom_vops);

@@ -308,7 +308,9 @@ static inline void ufs_qcom_deassert_reset(struct ufs_hba *hba)
 
 struct ufs_qcom_bus_vote {
 	uint32_t client_handle;
-	uint32_t curr_vote;
+	int curr_vote;
+	int ddr_vote;
+	struct mutex lock;
 	int min_bw_vote;
 	int max_bw_vote;
 	int saved_vote;
