@@ -21,6 +21,7 @@
 
 static LIST_HEAD(qnoc_probe_list);
 static DEFINE_MUTEX(probe_list_lock);
+static DEFINE_MUTEX(bcm_init_lock);
 
 /**
  * qcom_icc_pre_aggregate - cleans up stale values from prior icc_set
@@ -41,9 +42,11 @@ void qcom_icc_pre_aggregate(struct icc_node *node)
 		qn->perf_mode[i] = false;
 	}
 
+	mutex_lock(&bcm_init_lock);
 	for (i = 0; i < qn->num_bcms; i++)
 		qcom_icc_bcm_voter_add(qp->voters[qn->bcms[i]->voter_idx],
 				       qn->bcms[i]);
+	mutex_unlock(&bcm_init_lock);
 
 }
 EXPORT_SYMBOL_GPL(qcom_icc_pre_aggregate);
@@ -122,8 +125,11 @@ int qcom_icc_set(struct icc_node *src, struct icc_node *dst)
 	qp = to_qcom_provider(node->provider);
 	qn = node->data;
 
-	for (i = 0; i < qp->num_voters; i++)
-		qcom_icc_bcm_voter_commit(qp->voters[i]);
+	for (i = 0; i < qp->num_voters; i++) {
+		ret = qcom_icc_bcm_voter_commit(qp->voters[i]);
+		if (ret)
+			return ret;
+	}
 
 	/* Defer setting QoS until the first non-zero bandwidth request. */
 	if (qn && qn->qosbox && !qn->qosbox->initialized &&
@@ -198,32 +204,42 @@ int qcom_icc_bcm_init(struct qcom_icc_provider *qp, struct qcom_icc_bcm *bcm,
 	const struct bcm_db *data;
 	struct bcm_voter *voter;
 	size_t data_count;
-	int ret;
+	u32 addr;
+	int ret = 0;
 	int i;
 
-	/* BCM is already initialised*/
-	if (bcm->disabled || bcm->addr)
+	if (bcm->disabled)
 		return 0;
 
-	bcm->addr = cmd_db_read_addr(bcm->name);
-	if (!bcm->addr) {
-		dev_err(dev, "%s could not find RPMh address\n",
-			bcm->name);
-		return -EINVAL;
+	voter = qp->voters[bcm->voter_idx];
+	mutex_lock(&bcm_init_lock);
+	if (bcm->users) {
+		bcm->users++;
+		goto unlock;
 	}
 
+	/* Read aux first to preserve cmd-db's -EPROBE_DEFER or -ENODEV. */
 	data = cmd_db_read_aux_data(bcm->name, &data_count);
 	if (IS_ERR(data)) {
-		dev_err(dev, "%s command db read error (%ld)\n",
-			bcm->name, PTR_ERR(data));
-		return PTR_ERR(data);
+		ret = dev_err_probe(dev, PTR_ERR(data), "%s command DB aux data\n",
+				    bcm->name);
+		goto unlock;
 	}
-	if (!data_count) {
-		dev_err(dev, "%s command db missing or partial aux data\n",
-			bcm->name);
-		return -EINVAL;
+	addr = cmd_db_read_addr(bcm->name);
+	if (!addr || data_count < sizeof(*data)) {
+		ret = dev_err_probe(dev, -EINVAL, "%s invalid command DB address or aux data\n",
+				    bcm->name);
+		goto unlock;
+	}
+	for (i = 0; i < bcm->num_nodes; i++) {
+		if (bcm->nodes[i]->num_bcms >= MAX_BCM_PER_NODE) {
+			ret = dev_err_probe(dev, -EINVAL, "%s: too many BCMs on %s\n",
+					    bcm->name, bcm->nodes[i]->name);
+			goto unlock;
+		}
 	}
 
+	bcm->addr = addr;
 	bcm->aux_data.unit = max_t(u32, 1, le32_to_cpu(data->unit));
 	bcm->aux_data.width = max_t(u16, 1, le16_to_cpu(data->width));
 	bcm->aux_data.vcd = data->vcd;
@@ -234,28 +250,60 @@ int qcom_icc_bcm_init(struct qcom_icc_provider *qp, struct qcom_icc_bcm *bcm,
 	if (!bcm->vote_scale)
 		bcm->vote_scale = 1000;
 
-	/* Link Qnodes to their respective BCMs */
-	for (i = 0; i < bcm->num_nodes; i++) {
-		qn = bcm->nodes[i];
-		qn->bcms[qn->num_bcms] = bcm;
-		qn->num_bcms++;
-	}
-
 	if (bcm->keepalive || bcm->keepalive_early) {
-		voter = qp->voters[bcm->voter_idx];
-		qcom_icc_bcm_voter_add(voter, bcm);
-
-		ret = qcom_icc_bcm_voter_commit(voter);
+		ret = qcom_icc_bcm_voter_initial_vote(voter, bcm);
 		if (ret) {
-			dev_err(dev, "failed to place initial vote for %s\n",
-				bcm->name);
-			return ret;
+			int undo = qcom_icc_bcm_voter_remove_bcm(voter, bcm);
+
+			dev_err_probe(dev, ret, "failed to place initial vote for %s\n", bcm->name);
+			if (undo)
+				dev_warn(dev, "failed to withdraw %s vote: %d\n", bcm->name, undo);
+			bcm->addr = 0;
+			goto unlock;
 		}
 	}
 
-	return 0;
+	/* A failed init must not leave links or look initialized on retry. */
+	for (i = 0; i < bcm->num_nodes; i++) {
+		qn = bcm->nodes[i];
+		qn->bcms[qn->num_bcms++] = bcm;
+	}
+	bcm->users = 1;
+unlock:
+	mutex_unlock(&bcm_init_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_icc_bcm_init);
+
+static void qcom_icc_bcms_release(struct qcom_icc_provider *qp)
+{
+	mutex_lock(&bcm_init_lock);
+	while (qp->num_bcms_acquired) {
+		struct qcom_icc_bcm *bcm = qp->bcms[--qp->num_bcms_acquired];
+		int ret, i, j;
+
+		if (bcm->disabled || --bcm->users)
+			continue;
+
+		ret = qcom_icc_bcm_voter_remove_bcm(qp->voters[bcm->voter_idx], bcm);
+		if (ret)
+			dev_warn(qp->dev, "failed to withdraw %s vote: %d\n", bcm->name, ret);
+
+		for (i = 0; i < bcm->num_nodes; i++) {
+			struct qcom_icc_node *qn = bcm->nodes[i];
+
+			for (j = 0; j < qn->num_bcms; j++) {
+				if (qn->bcms[j] != bcm)
+					continue;
+				qn->bcms[j] = qn->bcms[--qn->num_bcms];
+				qn->bcms[qn->num_bcms] = NULL;
+				break;
+			}
+		}
+		bcm->addr = 0;
+	}
+	mutex_unlock(&bcm_init_lock);
+}
 
 static bool bcm_needs_qos_proxy(struct qcom_icc_bcm *bcm)
 {
@@ -455,6 +503,7 @@ int qcom_icc_rpmh_probe(struct platform_device *pdev)
 	provider->pre_aggregate = qcom_icc_pre_aggregate_stub;
 	provider->aggregate = qcom_icc_aggregate_stub;
 	provider->xlate_extended = qcom_icc_xlate_extended;
+	INIT_LIST_HEAD(&provider->provider_list);
 	INIT_LIST_HEAD(&provider->nodes);
 	provider->data = data;
 	provider->get_bw = qcom_icc_get_bw_stub;
@@ -491,16 +540,16 @@ int qcom_icc_rpmh_probe(struct platform_device *pdev)
 	if (IS_ERR(qp->regmap))
 		return PTR_ERR(qp->regmap);
 
-	ret = icc_provider_add(provider);
-	if (ret)
-		return ret;
-
 	qp->num_clks = devm_clk_bulk_get_all(qp->dev, &qp->clks);
 	if (qp->num_clks < 0)
 		return qp->num_clks;
 
-	for (i = 0; i < qp->num_bcms; i++)
-		qcom_icc_bcm_init(qp, qp->bcms[i], dev);
+	for (i = 0; i < qp->num_bcms; i++) {
+		ret = qcom_icc_bcm_init(qp, qp->bcms[i], dev);
+		if (ret)
+			goto err_bcms;
+		qp->num_bcms_acquired++;
+	}
 
 	for (i = 0; i < num_nodes; i++) {
 		qn = qnodes[i];
@@ -519,8 +568,11 @@ int qcom_icc_rpmh_probe(struct platform_device *pdev)
 		node->data = qn;
 		icc_node_add(node, provider);
 
-		for (j = 0; j < qn->num_links; j++)
-			icc_link_create(node, qn->links[j]);
+		for (j = 0; j < qn->num_links; j++) {
+			ret = icc_link_create(node, qn->links[j]);
+			if (ret)
+				goto err;
+		}
 
 		data->nodes[i] = node;
 	}
@@ -533,14 +585,18 @@ int qcom_icc_rpmh_probe(struct platform_device *pdev)
 			goto err;
 	}
 
-	platform_set_drvdata(pdev, qp);
-
 	if (!qp->stub) {
 		provider->set = qcom_icc_set;
 		provider->pre_aggregate = qcom_icc_pre_aggregate;
 		provider->aggregate = qcom_icc_aggregate;
 	}
 
+	/* Make endpoints and transit nodes visible only with final callbacks. */
+	ret = icc_provider_register(provider);
+	if (ret)
+		goto err;
+
+	platform_set_drvdata(pdev, qp);
 	qcom_icc_debug_register(provider);
 
 	mutex_lock(&probe_list_lock);
@@ -549,9 +605,9 @@ int qcom_icc_rpmh_probe(struct platform_device *pdev)
 
 	return 0;
 err:
-	clk_bulk_put_all(qp->num_clks, qp->clks);
 	icc_nodes_remove(provider);
-	icc_provider_del(provider);
+err_bcms:
+	qcom_icc_bcms_release(qp);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_icc_rpmh_probe);
@@ -559,12 +615,17 @@ EXPORT_SYMBOL_GPL(qcom_icc_rpmh_probe);
 int qcom_icc_rpmh_remove(struct platform_device *pdev)
 {
 	struct qcom_icc_provider *qp = platform_get_drvdata(pdev);
+	int ret;
 
+	mutex_lock(&probe_list_lock);
+	list_del_init(&qp->probe_list);
+	mutex_unlock(&probe_list_lock);
 	qcom_icc_debug_unregister(&qp->provider);
-	clk_bulk_put_all(qp->num_clks, qp->clks);
 
 	icc_nodes_remove(&qp->provider);
-	return icc_provider_del(&qp->provider);
+	ret = icc_provider_del(&qp->provider);
+	qcom_icc_bcms_release(qp);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_icc_rpmh_remove);
 

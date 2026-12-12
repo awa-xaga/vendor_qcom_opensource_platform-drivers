@@ -15,6 +15,15 @@
 #include "icc-rpmh.h"
 #include "sdm845.h"
 
+static const struct regmap_config sdm845_icc_regmap_config = {
+	.reg_bits = 32,
+	.reg_stride = 4,
+	.val_bits = 32,
+};
+
+/* All SDM845 providers use the AP's existing RPMh BCM voter. */
+static char *sdm845_icc_voters[] = { "hlos" };
+
 DEFINE_QNODE(qhm_a1noc_cfg, SDM845_MASTER_A1NOC_CFG, 1, 4, SDM845_SLAVE_SERVICE_A1NOC);
 DEFINE_QNODE(qhm_qup1, SDM845_MASTER_BLSP_1, 1, 4, SDM845_SLAVE_A1NOC_SNOC);
 DEFINE_QNODE(qhm_tsif, SDM845_MASTER_TSIF, 1, 4, SDM845_SLAVE_A1NOC_SNOC);
@@ -195,10 +204,13 @@ static struct qcom_icc_node *aggre1_noc_nodes[] = {
 };
 
 static const struct qcom_icc_desc sdm845_aggre1_noc = {
+	.config = &sdm845_icc_regmap_config,
 	.nodes = aggre1_noc_nodes,
 	.num_nodes = ARRAY_SIZE(aggre1_noc_nodes),
 	.bcms = aggre1_noc_bcms,
 	.num_bcms = ARRAY_SIZE(aggre1_noc_bcms),
+	.voters = sdm845_icc_voters,
+	.num_voters = ARRAY_SIZE(sdm845_icc_voters),
 };
 
 static struct qcom_icc_bcm *aggre2_noc_bcms[] = {
@@ -224,10 +236,13 @@ static struct qcom_icc_node *aggre2_noc_nodes[] = {
 };
 
 static const struct qcom_icc_desc sdm845_aggre2_noc = {
+	.config = &sdm845_icc_regmap_config,
 	.nodes = aggre2_noc_nodes,
 	.num_nodes = ARRAY_SIZE(aggre2_noc_nodes),
 	.bcms = aggre2_noc_bcms,
 	.num_bcms = ARRAY_SIZE(aggre2_noc_bcms),
+	.voters = sdm845_icc_voters,
+	.num_voters = ARRAY_SIZE(sdm845_icc_voters),
 };
 
 static struct qcom_icc_bcm *config_noc_bcms[] = {
@@ -285,10 +300,13 @@ static struct qcom_icc_node *config_noc_nodes[] = {
 };
 
 static const struct qcom_icc_desc sdm845_config_noc = {
+	.config = &sdm845_icc_regmap_config,
 	.nodes = config_noc_nodes,
 	.num_nodes = ARRAY_SIZE(config_noc_nodes),
 	.bcms = config_noc_bcms,
 	.num_bcms = ARRAY_SIZE(config_noc_bcms),
+	.voters = sdm845_icc_voters,
+	.num_voters = ARRAY_SIZE(sdm845_icc_voters),
 };
 
 static struct qcom_icc_bcm *dc_noc_bcms[] = {
@@ -301,10 +319,13 @@ static struct qcom_icc_node *dc_noc_nodes[] = {
 };
 
 static const struct qcom_icc_desc sdm845_dc_noc = {
+	.config = &sdm845_icc_regmap_config,
 	.nodes = dc_noc_nodes,
 	.num_nodes = ARRAY_SIZE(dc_noc_nodes),
 	.bcms = dc_noc_bcms,
 	.num_bcms = ARRAY_SIZE(dc_noc_bcms),
+	.voters = sdm845_icc_voters,
+	.num_voters = ARRAY_SIZE(sdm845_icc_voters),
 };
 
 static struct qcom_icc_bcm *gladiator_noc_bcms[] = {
@@ -319,10 +340,13 @@ static struct qcom_icc_node *gladiator_noc_nodes[] = {
 };
 
 static const struct qcom_icc_desc sdm845_gladiator_noc = {
+	.config = &sdm845_icc_regmap_config,
 	.nodes = gladiator_noc_nodes,
 	.num_nodes = ARRAY_SIZE(gladiator_noc_nodes),
 	.bcms = gladiator_noc_bcms,
 	.num_bcms = ARRAY_SIZE(gladiator_noc_bcms),
+	.voters = sdm845_icc_voters,
+	.num_voters = ARRAY_SIZE(sdm845_icc_voters),
 };
 
 static struct qcom_icc_bcm *mem_noc_bcms[] = {
@@ -354,10 +378,13 @@ static struct qcom_icc_node *mem_noc_nodes[] = {
 };
 
 static const struct qcom_icc_desc sdm845_mem_noc = {
+	.config = &sdm845_icc_regmap_config,
 	.nodes = mem_noc_nodes,
 	.num_nodes = ARRAY_SIZE(mem_noc_nodes),
 	.bcms = mem_noc_bcms,
 	.num_bcms = ARRAY_SIZE(mem_noc_bcms),
+	.voters = sdm845_icc_voters,
+	.num_voters = ARRAY_SIZE(sdm845_icc_voters),
 };
 
 static struct qcom_icc_bcm *mmss_noc_bcms[] = {
@@ -388,10 +415,13 @@ static struct qcom_icc_node *mmss_noc_nodes[] = {
 };
 
 static const struct qcom_icc_desc sdm845_mmss_noc = {
+	.config = &sdm845_icc_regmap_config,
 	.nodes = mmss_noc_nodes,
 	.num_nodes = ARRAY_SIZE(mmss_noc_nodes),
 	.bcms = mmss_noc_bcms,
 	.num_bcms = ARRAY_SIZE(mmss_noc_bcms),
+	.voters = sdm845_icc_voters,
+	.num_voters = ARRAY_SIZE(sdm845_icc_voters),
 };
 
 static struct qcom_icc_bcm *system_noc_bcms[] = {
@@ -434,10 +464,13 @@ static struct qcom_icc_node *system_noc_nodes[] = {
 };
 
 static const struct qcom_icc_desc sdm845_system_noc = {
+	.config = &sdm845_icc_regmap_config,
 	.nodes = system_noc_nodes,
 	.num_nodes = ARRAY_SIZE(system_noc_nodes),
 	.bcms = system_noc_bcms,
 	.num_bcms = ARRAY_SIZE(system_noc_bcms),
+	.voters = sdm845_icc_voters,
+	.num_voters = ARRAY_SIZE(sdm845_icc_voters),
 };
 
 static const struct of_device_id qnoc_of_match[] = {

@@ -27,6 +27,7 @@ struct qcom_icc_provider {
 	struct device *dev;
 	struct qcom_icc_bcm **bcms;
 	size_t num_bcms;
+	size_t num_bcms_acquired;
 	struct qcom_icc_node **nodes;
 	size_t num_nodes;
 	struct list_head probe_list;
@@ -97,6 +98,7 @@ struct qcom_icc_node {
  * @name: the bcm node name used to fetch BCM data from command db
  * @type: latency or bandwidth bcm
  * @addr: address offsets used when voting to RPMH
+ * @users: providers that acquired the shared BCM
  * @vote_x: aggregated threshold values, represents sum_bw when @type is bw bcm
  * @vote_y: aggregated threshold values, represents peak_bw when @type is bw bcm
  * @vote_scale: scaling factor for vote_x and vote_y
@@ -119,6 +121,7 @@ struct qcom_icc_bcm {
 	const char *name;
 	u32 type;
 	u32 addr;
+	unsigned int users;
 	u64 vote_x[QCOM_ICC_NUM_BUCKETS];
 	u64 vote_y[QCOM_ICC_NUM_BUCKETS];
 	u64 vote_scale;

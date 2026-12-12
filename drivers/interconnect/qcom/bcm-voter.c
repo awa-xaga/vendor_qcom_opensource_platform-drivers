@@ -325,7 +325,8 @@ static void qcom_icc_bcm_log(struct bcm_voter *voter, enum rpmh_state state,
  *
  * Returns 0 on success, or an appropriate error code otherwise.
  */
-int qcom_icc_bcm_voter_commit(struct bcm_voter *voter)
+static int bcm_voter_commit_locked(struct bcm_voter *voter,
+				   struct qcom_icc_bcm *drop)
 {
 	struct qcom_icc_bcm *bcm;
 	struct qcom_icc_bcm *bcm_tmp;
@@ -333,15 +334,14 @@ int qcom_icc_bcm_voter_commit(struct bcm_voter *voter)
 	struct tcs_cmd cmds[MAX_BCMS];
 	int ret = 0;
 
-	if (!voter)
-		return 0;
-
-	if (!qcom_icc_bcm_voter_exist(voter))
-		return -ENODEV;
-
-	mutex_lock(&voter->lock);
-	list_for_each_entry(bcm, &voter->commit_list, list)
-		bcm_aggregate(bcm, voter->init);
+	list_for_each_entry(bcm, &voter->commit_list, list) {
+		if (bcm == drop) {
+			memset(bcm->vote_x, 0, sizeof(bcm->vote_x));
+			memset(bcm->vote_y, 0, sizeof(bcm->vote_y));
+		} else {
+			bcm_aggregate(bcm, voter->init);
+		}
+	}
 
 	/*
 	 * Pre sort the BCMs based on VCD for ease of generating a command list
@@ -428,10 +428,59 @@ out:
 	list_for_each_entry_safe(bcm, bcm_tmp, &voter->commit_list, list)
 		list_del_init(&bcm->list);
 
+	return ret;
+}
+
+int qcom_icc_bcm_voter_commit(struct bcm_voter *voter)
+{
+	int ret;
+
+	if (!voter)
+		return 0;
+	if (!qcom_icc_bcm_voter_exist(voter))
+		return -ENODEV;
+
+	mutex_lock(&voter->lock);
+	ret = bcm_voter_commit_locked(voter, NULL);
 	mutex_unlock(&voter->lock);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_icc_bcm_voter_commit);
+
+int qcom_icc_bcm_voter_initial_vote(struct bcm_voter *voter, struct qcom_icc_bcm *bcm)
+{
+	int ret;
+
+	if (!qcom_icc_bcm_voter_exist(voter))
+		return -ENODEV;
+
+	mutex_lock(&voter->lock);
+	list_add_tail(&bcm->list, &voter->commit_list);
+	list_add_tail(&bcm->ws_list, &voter->ws_list);
+	ret = bcm_voter_commit_locked(voter, NULL);
+	mutex_unlock(&voter->lock);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_icc_bcm_voter_initial_vote);
+
+/* Withdraw even a partially applied vote, then discard all software links. */
+int qcom_icc_bcm_voter_remove_bcm(struct bcm_voter *voter, struct qcom_icc_bcm *bcm)
+{
+	int ret;
+
+	if (!qcom_icc_bcm_voter_exist(voter))
+		return -ENODEV;
+
+	mutex_lock(&voter->lock);
+	list_move_tail(&bcm->list, &voter->commit_list);
+	ret = bcm_voter_commit_locked(voter, bcm);
+	list_del_init(&bcm->list);
+	list_del_init(&bcm->ws_list);
+	mutex_unlock(&voter->lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_icc_bcm_voter_remove_bcm);
 
 /**
  * qcom_icc_bcm_voter_clear_init - clear init flag used during boot up
