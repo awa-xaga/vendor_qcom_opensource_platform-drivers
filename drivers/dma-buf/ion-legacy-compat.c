@@ -4,7 +4,7 @@
  *
  * The fd-based ALLOC and HEAP_QUERY have the same layout for both ABIs.
  * Stock QSEECOM also uses the older handle-based ALLOC, MAP and FREE for
- * its two reserved heaps.
+ * its two reserved heaps. Only the old allocation layout differs on ILP32.
  *
  * This driver is a compatibility front-end, not an allocator: every
  * allocation is a real DMA-BUF heap allocation and the returned fd is the
@@ -96,6 +96,14 @@ struct ion_old_allocation_data {
 	__u32 padding;
 };
 
+struct ion_old_allocation_data32 {
+	__u32 len;
+	__u32 align;
+	__u32 heap_id_mask;
+	__u32 flags;
+	__s32 handle;
+};
+
 struct ion_fd_data {
 	__s32 handle;
 	__s32 fd;
@@ -104,6 +112,7 @@ struct ion_fd_data {
 #define ION_IOC_MAGIC		'I'
 #define ION_IOC_ALLOC		_IOWR(ION_IOC_MAGIC, 0, struct ion_allocation_data)
 #define ION_IOC_ALLOC_OLD	_IOWR(ION_IOC_MAGIC, 0, struct ion_old_allocation_data)
+#define ION_IOC_ALLOC_OLD32	_IOWR(ION_IOC_MAGIC, 0, struct ion_old_allocation_data32)
 #define ION_IOC_FREE		_IOWR(ION_IOC_MAGIC, 1, __s32)
 #define ION_IOC_MAP		_IOWR(ION_IOC_MAGIC, 2, struct ion_fd_data)
 #define ION_IOC_HEAP_QUERY	_IOWR(ION_IOC_MAGIC, 8, struct ion_heap_query)
@@ -257,17 +266,6 @@ static struct dma_buf *ion_alloc_buffer(u64 len, u32 mask, u32 flags)
 	return buffer;
 }
 
-static inline int ion_legacy_validate(u64 align, u32 mask, u32 flags)
-{
-	/* The stock QSEECOM client uses page alignment and uncached buffers. */
-	if (flags || (mask != BIT(ION_QSEECOM_TA_HEAP_ID) &&
-		      mask != BIT(ION_QSEECOM_HEAP_ID)))
-		return -EOPNOTSUPP;
-	if (align > PAGE_SIZE || (align && !is_power_of_2(align)))
-		return -EINVAL;
-	return 0;
-}
-
 static int ion_alloc(void __user *arg)
 {
 	struct ion_allocation_data data;
@@ -305,9 +303,12 @@ static int ion_alloc_handle(struct ion_file *client, u64 len, u64 align,
 	struct dma_buf *buffer;
 	int id, ret = 0;
 
-	ret = ion_legacy_validate(align, mask, flags);
-	if (ret)
-		return ret;
+	/* The stock QSEECOM client uses page alignment and uncached buffers. */
+	if (flags || (mask != BIT(ION_QSEECOM_TA_HEAP_ID) &&
+		      mask != BIT(ION_QSEECOM_HEAP_ID)))
+		return -EOPNOTSUPP;
+	if (align > PAGE_SIZE || (align && !is_power_of_2(align)))
+		return -EINVAL;
 	buffer = ion_alloc_buffer(len, mask, flags);
 	if (IS_ERR(buffer))
 		return PTR_ERR(buffer);
@@ -459,6 +460,21 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	}
 }
 
+#ifdef CONFIG_COMPAT
+static long ion_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+{
+	struct ion_old_allocation_data32 __user *argp = compat_ptr(arg);
+	struct ion_old_allocation_data32 data;
+
+	if (cmd != ION_IOC_ALLOC_OLD32)
+		return compat_ptr_ioctl(file, cmd, arg);
+	if (copy_from_user(&data, argp, sizeof(data)))
+		return -EFAULT;
+	return ion_alloc_handle(file->private_data, data.len, data.align,
+				data.heap_id_mask, data.flags, &argp->handle);
+}
+#endif
+
 static int ion_open(struct inode *inode, struct file *file)
 {
 	struct ion_file *client = kzalloc(sizeof(*client), GFP_KERNEL);
@@ -490,7 +506,7 @@ static const struct file_operations ion_fops = {
 	.release	= ion_release,
 	.unlocked_ioctl	= ion_ioctl,
 #ifdef CONFIG_COMPAT
-	.compat_ioctl	= compat_ptr_ioctl,
+	.compat_ioctl	= ion_compat_ioctl,
 #endif
 	.llseek		= no_llseek,
 };
