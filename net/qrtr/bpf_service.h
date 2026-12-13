@@ -6,7 +6,7 @@
 
 #include <linux/types.h>
 #include <linux/version.h>
-#include <linux/qrtr.h>
+#include <platform/uapi/linux/qrtr.h>
 
 /* structure to use with service add/lookup/remove */
 struct service_info {

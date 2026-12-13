@@ -52,7 +52,7 @@
 #include <linux/slab.h>
 #include <linux/list.h>
 #include <linux/ctype.h>
-#include <linux/nl80211.h>
+#include <platform/uapi/linux/nl80211.h>
 #include <linux/platform_device.h>
 #include <linux/verification.h>
 #include <linux/moduleparam.h>

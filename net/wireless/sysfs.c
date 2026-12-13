@@ -11,7 +11,7 @@
 #include <linux/device.h>
 #include <linux/module.h>
 #include <linux/netdevice.h>
-#include <linux/nl80211.h>
+#include <platform/uapi/linux/nl80211.h>
 #include <linux/rtnetlink.h>
 #include <platform/net/cfg80211.h>
 #include "sysfs.h"

@@ -12,7 +12,7 @@
 #include <linux/module.h>
 #include <linux/netdevice.h>
 #include <linux/wireless.h>
-#include <linux/nl80211.h>
+#include <platform/uapi/linux/nl80211.h>
 #include <linux/etherdevice.h>
 #include <linux/crc32.h>
 #include <linux/bitfield.h>

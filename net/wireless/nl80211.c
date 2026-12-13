@@ -15,7 +15,7 @@
 #include <linux/list.h>
 #include <linux/if_ether.h>
 #include <platform/linux/ieee80211.h>
-#include <linux/nl80211.h>
+#include <platform/uapi/linux/nl80211.h>
 #include <linux/rtnetlink.h>
 #include <linux/netlink.h>
 #include <linux/nospec.h>

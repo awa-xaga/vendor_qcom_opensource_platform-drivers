@@ -7,7 +7,7 @@
 #include <linux/kthread.h>
 #include <linux/module.h>
 #include <linux/netlink.h>
-#include <linux/qrtr.h>
+#include <platform/uapi/linux/qrtr.h>
 #include <linux/termios.h>	/* For TIOCINQ/OUTQ */
 #include <linux/spinlock.h>
 #include <linux/wait.h>

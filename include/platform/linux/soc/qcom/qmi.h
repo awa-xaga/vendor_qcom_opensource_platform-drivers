@@ -9,7 +9,7 @@
 #include <linux/completion.h>
 #include <linux/idr.h>
 #include <linux/list.h>
-#include <linux/qrtr.h>
+#include <platform/uapi/linux/qrtr.h>
 #include <linux/types.h>
 #include <linux/workqueue.h>
 

@@ -11,7 +11,7 @@
 #include <linux/module.h>
 #include <linux/etherdevice.h>
 #include <linux/netdevice.h>
-#include <linux/nl80211.h>
+#include <platform/uapi/linux/nl80211.h>
 #include <linux/slab.h>
 #include <linux/wireless.h>
 #include <platform/net/cfg80211.h>

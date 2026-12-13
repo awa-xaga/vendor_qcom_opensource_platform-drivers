@@ -5,7 +5,7 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/device.h>
-#include <linux/qrtr.h>
+#include <platform/uapi/linux/qrtr.h>
 #include <linux/net.h>
 #include <linux/completion.h>
 #include <linux/idr.h>

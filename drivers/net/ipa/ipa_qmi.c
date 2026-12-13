@@ -7,7 +7,7 @@
 #include <linux/types.h>
 #include <linux/string.h>
 #include <linux/slab.h>
-#include <linux/qrtr.h>
+#include <platform/uapi/linux/qrtr.h>
 #include <platform/linux/soc/qcom/qmi.h>
 
 #include "ipa.h"
