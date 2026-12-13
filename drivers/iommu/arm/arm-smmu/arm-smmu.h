@@ -26,6 +26,7 @@
 #include <linux/types.h>
 #include <linux/qcom-iommu-util.h>
 #include <linux/qcom-io-pgtable.h>
+#include <soc/qcom/msm_tz_smmu.h>
 
 #ifdef CONFIG_MSM_TZ_SMMU
 bool arm_smmu_skip_write(void __iomem *addr);
