@@ -1,7 +1,7 @@
 #ifndef __NET_WIRELESS_REG_H
 #define __NET_WIRELESS_REG_H
 
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 
 /*
  * Copyright 2008-2011	Luis R. Rodriguez <mcgrof@qca.qualcomm.com>

@@ -15,7 +15,7 @@
 #include <linux/regmap.h>
 #include <linux/reset-controller.h>
 
-#include <dt-bindings/clock/qcom,gcc-sdm845.h>
+#include <platform/dt-bindings/clock/qcom,gcc-sdm845.h>
 
 #include "common.h"
 #include "clk-regmap.h"

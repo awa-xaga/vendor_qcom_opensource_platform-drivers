@@ -21,7 +21,7 @@
 #include <linux/string.h>
 #include <linux/types.h>
 #include <linux/project_info.h>
-#include <linux/soc/qcom/smem.h>
+#include <platform/linux/soc/qcom/smem.h>
 #include <linux/gpio.h>
 #include <soc/qcom/socinfo.h>
 #include <linux/of_gpio.h>

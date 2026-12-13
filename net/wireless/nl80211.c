@@ -14,7 +14,7 @@
 #include <linux/slab.h>
 #include <linux/list.h>
 #include <linux/if_ether.h>
-#include <linux/ieee80211.h>
+#include <platform/linux/ieee80211.h>
 #include <linux/nl80211.h>
 #include <linux/rtnetlink.h>
 #include <linux/netlink.h>
@@ -23,7 +23,7 @@
 #include <linux/if_vlan.h>
 #include <net/net_namespace.h>
 #include <net/genetlink.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <net/sock.h>
 #include <net/inet_connection_sock.h>
 #include "core.h"

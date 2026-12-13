@@ -18,7 +18,7 @@
 #include <linux/types.h>
 #include <linux/wait.h>
 
-#include <soc/qcom/rpmh.h>
+#include <platform/soc/qcom/rpmh.h>
 
 #include "rpmh-internal.h"
 

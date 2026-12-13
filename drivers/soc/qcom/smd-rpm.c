@@ -12,7 +12,7 @@
 #include <linux/slab.h>
 
 #include <linux/rpmsg.h>
-#include <linux/soc/qcom/smd-rpm.h>
+#include <platform/linux/soc/qcom/smd-rpm.h>
 
 #define RPM_REQUEST_TIMEOUT     (5 * HZ)
 

@@ -23,7 +23,7 @@
 #include <linux/rtnetlink.h>
 #include <linux/sched.h>
 #include <net/genetlink.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "nl80211.h"
 #include "core.h"
 #include "sysfs.h"

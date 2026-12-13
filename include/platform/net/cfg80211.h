@@ -20,7 +20,7 @@
 #include <linux/skbuff.h>
 #include <linux/nl80211.h>
 #include <linux/if_ether.h>
-#include <linux/ieee80211.h>
+#include <platform/linux/ieee80211.h>
 #include <linux/net.h>
 #include <linux/rfkill.h>
 #include <linux/android_kabi.h>

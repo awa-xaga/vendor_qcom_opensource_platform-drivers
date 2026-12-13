@@ -11,11 +11,11 @@
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
-#include <soc/qcom/cmd-db.h>
-#include <soc/qcom/rpmh.h>
-#include <soc/qcom/tcs.h>
+#include <platform/soc/qcom/cmd-db.h>
+#include <platform/soc/qcom/rpmh.h>
+#include <platform/soc/qcom/tcs.h>
 
-#include <dt-bindings/clock/qcom,rpmh.h>
+#include <platform/dt-bindings/clock/qcom,rpmh.h>
 
 #define CLK_RPMH_ARC_EN_OFFSET		0
 #define CLK_RPMH_VRM_EN_OFFSET		4

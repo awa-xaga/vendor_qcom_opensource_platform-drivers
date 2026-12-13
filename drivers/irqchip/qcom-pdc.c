@@ -26,7 +26,7 @@
 #include <linux/slab.h>
 #include <linux/types.h>
 
-#include <linux/qcom_scm.h>
+#include <platform/linux/qcom_scm.h>
 #include <linux/ipc_logging.h>
 
 #define PDC_MAX_IRQS		240

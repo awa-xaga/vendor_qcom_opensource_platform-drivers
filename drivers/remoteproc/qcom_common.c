@@ -13,11 +13,11 @@
 #include <linux/module.h>
 #include <linux/notifier.h>
 #include <linux/remoteproc.h>
-#include <linux/rpmsg/qcom_glink.h>
+#include <platform/linux/rpmsg/qcom_glink.h>
 #include <linux/rpmsg/qcom_smd.h>
 #include <linux/slab.h>
-#include <linux/soc/qcom/mdt_loader.h>
-#include <linux/soc/qcom/smem.h>
+#include <platform/linux/soc/qcom/mdt_loader.h>
+#include <platform/linux/soc/qcom/smem.h>
 #include <linux/devcoredump.h>
 #include <trace/hooks/remoteproc.h>
 #include <trace/events/rproc_qcom.h>

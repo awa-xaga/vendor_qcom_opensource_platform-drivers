@@ -9,9 +9,9 @@
 #include <linux/timer.h>
 #include <linux/remoteproc.h>
 #include "remoteproc_internal.h"
-#include <linux/soc/qcom/qmi.h>
-#include <linux/remoteproc/qcom_rproc.h>
-#include <linux/soc/qcom/qcom_aoss.h>
+#include <platform/linux/soc/qcom/qmi.h>
+#include <platform/linux/remoteproc/qcom_rproc.h>
+#include <platform/linux/soc/qcom/qcom_aoss.h>
 
 static const char * const subdevice_state_string[] = {
 	[QCOM_SSR_BEFORE_POWERUP]	= "before_powerup",

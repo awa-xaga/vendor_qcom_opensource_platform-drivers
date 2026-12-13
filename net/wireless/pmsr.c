@@ -4,7 +4,7 @@
  */
 #ifndef __PMSR_H
 #define __PMSR_H
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "core.h"
 #include "nl80211.h"
 #include "rdev-ops.h"

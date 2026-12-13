@@ -15,14 +15,14 @@
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
-#include <linux/soc/qcom/smd-rpm.h>
+#include <platform/linux/soc/qcom/smd-rpm.h>
 #include <soc/qcom/rpm-smd.h>
 #include <linux/clk.h>
 #include <linux/pm.h>
 #include <linux/pm_runtime.h>
 #include <linux/suspend.h>
 
-#include <dt-bindings/clock/qcom,rpmcc.h>
+#include <platform/dt-bindings/clock/qcom,rpmcc.h>
 #include <dt-bindings/mfd/qcom-rpm.h>
 
 #include "clk-debug.h"

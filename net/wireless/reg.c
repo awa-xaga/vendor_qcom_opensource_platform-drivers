@@ -57,7 +57,7 @@
 #include <linux/verification.h>
 #include <linux/moduleparam.h>
 #include <linux/firmware.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "core.h"
 #include "reg.h"
 #include "rdev-ops.h"

@@ -9,7 +9,7 @@
 
 #include <linux/rtnetlink.h>
 #include <linux/etherdevice.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "core.h"
 
 #define MAC_ENTRY(entry_mac) __array(u8, entry_mac, ETH_ALEN)

@@ -7,7 +7,7 @@
  * Copyright (c) 2022, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 #include <linux/bitfield.h>
-#include <linux/iio/adc/qcom-vadc-common.h>
+#include <platform/linux/iio/adc/qcom-vadc-common.h>
 #include <linux/iio/consumer.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>

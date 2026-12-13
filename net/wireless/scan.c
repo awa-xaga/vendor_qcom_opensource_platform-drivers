@@ -17,7 +17,7 @@
 #include <linux/crc32.h>
 #include <linux/bitfield.h>
 #include <net/arp.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <net/cfg80211-wext.h>
 #include <net/iw_handler.h>
 #include "core.h"

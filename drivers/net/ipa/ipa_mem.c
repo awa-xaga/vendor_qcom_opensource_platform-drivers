@@ -10,7 +10,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/iommu.h>
 #include <linux/io.h>
-#include <linux/soc/qcom/smem.h>
+#include <platform/linux/soc/qcom/smem.h>
 
 #include "ipa.h"
 #include "ipa_reg.h"

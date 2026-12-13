@@ -22,20 +22,20 @@
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
-#include <linux/qcom_scm.h>
+#include <platform/linux/qcom_scm.h>
 #include <linux/regulator/consumer.h>
 #include <linux/remoteproc.h>
 #include <linux/workqueue.h>
 #include <linux/interconnect.h>
-#include <linux/soc/qcom/mdt_loader.h>
-#include <linux/soc/qcom/smem.h>
+#include <platform/linux/soc/qcom/mdt_loader.h>
+#include <platform/linux/soc/qcom/smem.h>
 #include <linux/soc/qcom/smem_state.h>
-#include <linux/soc/qcom/qcom_aoss.h>
+#include <platform/linux/soc/qcom/qcom_aoss.h>
 #include <soc/qcom/secure_buffer.h>
 #include <trace/events/rproc_qcom.h>
 #include <soc/qcom/qcom_ramdump.h>
 #if IS_ENABLED(CONFIG_QCOM_DS_SKIP_Q6_STOP)
-#include <linux/remoteproc/qcom_rproc.h>
+#include <platform/linux/remoteproc/qcom_rproc.h>
 #endif
 
 #include "qcom_common.h"

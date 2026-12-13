@@ -15,7 +15,7 @@
 #include <linux/workqueue.h>
 #include <linux/rtnetlink.h>
 #include <net/genetlink.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "reg.h"
 
 

@@ -15,7 +15,7 @@
 #include <linux/of.h>
 #include <linux/io.h>
 #include <linux/devcoredump.h>
-#include <linux/soc/qcom/mdt_loader.h>
+#include <platform/linux/soc/qcom/mdt_loader.h>
 
 #define RAMDUMP_TIMEOUT 120000
 

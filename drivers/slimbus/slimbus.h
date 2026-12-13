@@ -11,7 +11,7 @@
 #include <linux/device.h>
 #include <linux/mutex.h>
 #include <linux/completion.h>
-#include <linux/slimbus.h>
+#include <platform/linux/slimbus.h>
 
 /* Standard values per SLIMbus spec needed by controllers and devices */
 #define SLIM_CL_PER_SUPERFRAME		6144

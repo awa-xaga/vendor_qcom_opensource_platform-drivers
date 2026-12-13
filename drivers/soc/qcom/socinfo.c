@@ -11,7 +11,7 @@
 #include <linux/platform_device.h>
 #include <linux/random.h>
 #include <linux/slab.h>
-#include <linux/soc/qcom/smem.h>
+#include <platform/linux/soc/qcom/smem.h>
 #include <linux/string.h>
 #include <linux/sys_soc.h>
 #include <linux/types.h>

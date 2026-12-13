@@ -12,7 +12,7 @@
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/pm_runtime.h>
-#include <linux/slimbus.h>
+#include <platform/linux/slimbus.h>
 #include "slimbus.h"
 
 static DEFINE_IDA(ctrl_ida);

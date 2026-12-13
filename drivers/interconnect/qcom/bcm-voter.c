@@ -10,8 +10,8 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 
-#include <soc/qcom/rpmh.h>
-#include <soc/qcom/tcs.h>
+#include <platform/soc/qcom/rpmh.h>
+#include <platform/soc/qcom/tcs.h>
 
 #include "bcm-voter.h"
 #include "icc-rpmh.h"

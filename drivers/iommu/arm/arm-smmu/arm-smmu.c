@@ -40,7 +40,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/ratelimit.h>
 #include <linux/slab.h>
-#include <linux/qcom_scm.h>
+#include <platform/linux/qcom_scm.h>
 #include <soc/qcom/secure_buffer.h>
 #include <linux/irq.h>
 #include <linux/wait.h>

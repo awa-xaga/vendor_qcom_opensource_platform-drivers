@@ -19,7 +19,7 @@
 #include <linux/suspend.h>
 #include <linux/types.h>
 
-#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
+#include <platform/dt-bindings/pinctrl/qcom,pmic-gpio.h>
 
 #include "../core.h"
 #include "../pinctrl-utils.h"

@@ -9,7 +9,7 @@
 #if !defined(_TRACE_INTERCONNECT_QCOM_H) || defined(TRACE_HEADER_MULTI_READ)
 #define _TRACE_INTERCONNECT_QCOM_H
 
-#include <soc/qcom/tcs.h>
+#include <platform/soc/qcom/tcs.h>
 #include <linux/tracepoint.h>
 
 TRACE_EVENT(bcm_voter_commit,

@@ -27,7 +27,7 @@
 #include <linux/msm_ion.h>
 #include <soc/qcom/secure_buffer.h>
 #include <linux/ipc_logging.h>
-#include <linux/remoteproc/qcom_rproc.h>
+#include <platform/linux/remoteproc/qcom_rproc.h>
 #include <linux/scatterlist.h>
 #include <linux/uaccess.h>
 #include <linux/device.h>
@@ -51,8 +51,8 @@
 #include <linux/stat.h>
 #include <linux/preempt.h>
 #include <linux/of_reserved_mem.h>
-#include <linux/soc/qcom/pdr.h>
-#include <linux/soc/qcom/qmi.h>
+#include <platform/linux/soc/qcom/pdr.h>
+#include <platform/linux/soc/qcom/qmi.h>
 #include <linux/mem-buf.h>
 #include <linux/dma-iommu.h>
 #include <asm/arch_timer.h>

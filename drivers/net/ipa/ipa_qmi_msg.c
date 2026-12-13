@@ -4,7 +4,7 @@
  * Copyright (C) 2018-2020 Linaro Ltd.
  */
 #include <linux/stddef.h>
-#include <linux/soc/qcom/qmi.h>
+#include <platform/linux/soc/qcom/qmi.h>
 
 #include "ipa_qmi_msg.h"
 

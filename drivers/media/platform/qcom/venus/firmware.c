@@ -12,9 +12,9 @@
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
 #include <linux/of_device.h>
-#include <linux/qcom_scm.h>
+#include <platform/linux/qcom_scm.h>
 #include <linux/sizes.h>
-#include <linux/soc/qcom/mdt_loader.h>
+#include <platform/linux/soc/qcom/mdt_loader.h>
 
 #include "core.h"
 #include "firmware.h"

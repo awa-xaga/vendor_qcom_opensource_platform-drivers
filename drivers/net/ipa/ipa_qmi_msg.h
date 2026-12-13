@@ -9,7 +9,7 @@
 /* === Only "ipa_qmi" and "ipa_qmi_msg.c" should include this file === */
 
 #include <linux/types.h>
-#include <linux/soc/qcom/qmi.h>
+#include <platform/linux/soc/qcom/qmi.h>
 
 /* Request/response/indication QMI message ids used for IPA.  Receiving
  * end issues a response for requests; indications require no response.

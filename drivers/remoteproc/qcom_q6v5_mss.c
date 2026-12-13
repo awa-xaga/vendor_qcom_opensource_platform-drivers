@@ -26,7 +26,7 @@
 #include <linux/regulator/consumer.h>
 #include <linux/remoteproc.h>
 #include <linux/reset.h>
-#include <linux/soc/qcom/mdt_loader.h>
+#include <platform/linux/soc/qcom/mdt_loader.h>
 #include <linux/iopoll.h>
 #include <linux/slab.h>
 
@@ -35,7 +35,7 @@
 #include "qcom_pil_info.h"
 #include "qcom_q6v5.h"
 
-#include <linux/qcom_scm.h>
+#include <platform/linux/qcom_scm.h>
 
 #define MPSS_CRASH_REASON_SMEM		421
 

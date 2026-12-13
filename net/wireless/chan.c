@@ -11,7 +11,7 @@
 
 #include <linux/export.h>
 #include <linux/bitfield.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "core.h"
 #include "rdev-ops.h"
 

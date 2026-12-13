@@ -8,8 +8,8 @@
 #include <linux/module.h>
 #include <linux/notifier.h>
 #include <linux/rpmsg.h>
-#include <linux/rpmsg/qcom_glink.h>
-#include <linux/remoteproc/qcom_rproc.h>
+#include <platform/linux/rpmsg/qcom_glink.h>
+#include <platform/linux/remoteproc/qcom_rproc.h>
 #include <linux/ipc_logging.h>
 
 /**

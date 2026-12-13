@@ -16,8 +16,8 @@
 #include <linux/of_device.h>
 #include <linux/of_address.h>
 #include <linux/pm_runtime.h>
-#include <linux/qcom_scm.h>
-#include <linux/soc/qcom/mdt_loader.h>
+#include <platform/linux/qcom_scm.h>
+#include <platform/linux/soc/qcom/mdt_loader.h>
 
 #include "ipa.h"
 #include "ipa_power.h"

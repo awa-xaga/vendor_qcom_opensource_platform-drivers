@@ -9,7 +9,7 @@
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 
-#include <dt-bindings/clock/qcom,camcc-sdm845.h>
+#include <platform/dt-bindings/clock/qcom,camcc-sdm845.h>
 
 #include "common.h"
 #include "clk-alpha-pll.h"

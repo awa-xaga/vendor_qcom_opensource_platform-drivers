@@ -15,7 +15,7 @@
 #include <linux/slab.h>
 #include <linux/interconnect.h>
 #include <linux/iopoll.h>
-#include <linux/qcom_scm.h>
+#include <platform/linux/qcom_scm.h>
 #include <linux/regulator/consumer.h>
 #include <linux/interconnect.h>
 #include <linux/pinctrl/consumer.h>

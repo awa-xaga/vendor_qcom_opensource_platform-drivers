@@ -18,7 +18,7 @@
 #include <linux/delay.h>
 #include <linux/input/qpnp-power-on.h>
 #include <linux/of_address.h>
-#include <linux/qcom_scm.h>
+#include <platform/linux/qcom_scm.h>
 #include <linux/nvmem-consumer.h>
 #include <linux/panic_notifier.h>
 #include <asm/cacheflush.h>

@@ -21,7 +21,7 @@
 #include <linux/timer.h>
 #include <linux/pm_opp.h>
 #include <linux/atomic.h>
-#include <linux/qcom_scm.h>
+#include <platform/linux/qcom_scm.h>
 #include <linux/regulator/consumer.h>
 
 #include <asm/smp_plat.h>

@@ -16,7 +16,7 @@
 #include <linux/pm_domain.h>
 #include <linux/thermal.h>
 #include <linux/slab.h>
-#include <linux/soc/qcom/qcom_aoss.h>
+#include <platform/linux/soc/qcom/qcom_aoss.h>
 #include <linux/ipc_logging.h>
 #include <linux/suspend.h>
 

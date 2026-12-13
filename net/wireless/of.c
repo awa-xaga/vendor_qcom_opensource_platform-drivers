@@ -15,7 +15,7 @@
  */
 
 #include <linux/of.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "core.h"
 
 static bool wiphy_freq_limits_valid_chan(struct wiphy *wiphy,

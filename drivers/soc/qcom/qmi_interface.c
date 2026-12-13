@@ -13,7 +13,7 @@
 #include <net/sock.h>
 #include <linux/workqueue.h>
 #include <linux/rcupdate.h>
-#include <linux/soc/qcom/qmi.h>
+#include <platform/linux/soc/qcom/qmi.h>
 
 static struct socket *qmi_sock_create(struct qmi_handle *qmi,
 				      struct sockaddr_qrtr *sq);

@@ -38,7 +38,7 @@
 
 #include <linux/timer.h>
 #include <linux/delay.h>
-#include <linux/soc/qcom/smem.h>
+#include <platform/linux/soc/qcom/smem.h>
 
 /*
  * The OnePlus bootloader publishes the board identity in SMEM item 136.

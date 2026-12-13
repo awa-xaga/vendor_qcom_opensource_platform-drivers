@@ -15,7 +15,7 @@
 #include <linux/rpmsg.h>
 #include <linux/idr.h>
 #include <linux/circ_buf.h>
-#include <linux/soc/qcom/smem.h>
+#include <platform/linux/soc/qcom/smem.h>
 #include <linux/sizes.h>
 #include <linux/delay.h>
 #include <linux/regmap.h>
@@ -23,7 +23,7 @@
 #include <linux/list.h>
 #include <linux/ipc_logging.h>
 
-#include <linux/rpmsg/qcom_glink.h>
+#include <platform/linux/rpmsg/qcom_glink.h>
 
 #include "qcom_glink_native.h"
 

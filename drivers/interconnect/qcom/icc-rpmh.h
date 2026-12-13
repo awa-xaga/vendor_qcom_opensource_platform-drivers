@@ -9,7 +9,7 @@
 
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
-#include <dt-bindings/interconnect/qcom,icc.h>
+#include <platform/dt-bindings/interconnect/qcom,icc.h>
 
 #define to_qcom_provider(_provider) \
 	container_of(_provider, struct qcom_icc_provider, provider)

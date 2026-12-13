@@ -10,7 +10,7 @@
 #include <linux/skbuff.h>
 #include <linux/if_rmnet.h>
 #include <linux/pm_runtime.h>
-#include <linux/remoteproc/qcom_rproc.h>
+#include <platform/linux/remoteproc/qcom_rproc.h>
 
 #include "ipa.h"
 #include "ipa_data.h"

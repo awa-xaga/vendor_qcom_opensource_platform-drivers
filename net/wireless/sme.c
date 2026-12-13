@@ -16,7 +16,7 @@
 #include <linux/wireless.h>
 #include <linux/export.h>
 #include <net/iw_handler.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <net/rtnetlink.h>
 #include "nl80211.h"
 #include "reg.h"

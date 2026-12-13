@@ -17,8 +17,8 @@
 #include <linux/regmap.h>
 #include <linux/sizes.h>
 #include <linux/slab.h>
-#include <linux/qcom_scm.h>
-#include <linux/soc/qcom/llcc-qcom.h>
+#include <platform/linux/qcom_scm.h>
+#include <platform/linux/soc/qcom/llcc-qcom.h>
 
 #define ACTIVATE                      BIT(0)
 #define DEACTIVATE                    BIT(1)

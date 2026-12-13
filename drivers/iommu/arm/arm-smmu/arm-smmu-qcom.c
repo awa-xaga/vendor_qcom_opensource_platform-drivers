@@ -5,7 +5,7 @@
  */
 
 #include <linux/acpi.h>
-#include <linux/adreno-smmu-priv.h>
+#include <platform/linux/adreno-smmu-priv.h>
 #include <linux/bitfield.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
@@ -14,7 +14,7 @@
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/of_device.h>
-#include <linux/qcom_scm.h>
+#include <platform/linux/qcom_scm.h>
 #include <linux/slab.h>
 #include <linux/workqueue.h>
 

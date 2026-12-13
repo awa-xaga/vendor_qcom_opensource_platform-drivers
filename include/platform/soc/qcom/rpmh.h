@@ -7,7 +7,7 @@
 #ifndef __SOC_QCOM_RPMH_H__
 #define __SOC_QCOM_RPMH_H__
 
-#include <soc/qcom/tcs.h>
+#include <platform/soc/qcom/tcs.h>
 #include <linux/platform_device.h>
 
 

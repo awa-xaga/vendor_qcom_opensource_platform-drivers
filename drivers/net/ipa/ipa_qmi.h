@@ -7,7 +7,7 @@
 #define _IPA_QMI_H_
 
 #include <linux/types.h>
-#include <linux/soc/qcom/qmi.h>
+#include <platform/linux/soc/qcom/qmi.h>
 
 struct ipa;
 

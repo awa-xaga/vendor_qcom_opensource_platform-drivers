@@ -12,8 +12,8 @@
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
 #include <linux/pm_opp.h>
-#include <soc/qcom/cmd-db.h>
-#include <soc/qcom/rpmh.h>
+#include <platform/soc/qcom/cmd-db.h>
+#include <platform/soc/qcom/rpmh.h>
 #include <dt-bindings/power/qcom-rpmpd.h>
 
 #define domain_to_rpmhpd(domain) container_of(domain, struct rpmhpd, pd)

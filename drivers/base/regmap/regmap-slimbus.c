@@ -2,7 +2,7 @@
 // Copyright (c) 2017, Linaro Ltd.
 
 #include <linux/regmap.h>
-#include <linux/slimbus.h>
+#include <platform/linux/slimbus.h>
 #include <linux/module.h>
 
 #include "internal.h"

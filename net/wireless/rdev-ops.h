@@ -8,7 +8,7 @@
 #define __CFG80211_RDEV_OPS
 
 #include <linux/rtnetlink.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "core.h"
 #include "trace.h"
 

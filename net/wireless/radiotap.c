@@ -16,7 +16,7 @@
 
 #include <linux/kernel.h>
 #include <linux/export.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <net/ieee80211_radiotap.h>
 #include <asm/unaligned.h>
 

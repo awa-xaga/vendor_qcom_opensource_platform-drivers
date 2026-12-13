@@ -9,7 +9,7 @@
 
 #include <linux/bitmap.h>
 #include <linux/wait.h>
-#include <soc/qcom/tcs.h>
+#include <platform/soc/qcom/tcs.h>
 
 #define TCS_TYPE_NR			4
 #define MAX_CMDS_PER_TCS		16

@@ -6,9 +6,9 @@
 #ifndef __DRIVERS_INTERCONNECT_QCOM_BCM_VOTER_H__
 #define __DRIVERS_INTERCONNECT_QCOM_BCM_VOTER_H__
 
-#include <soc/qcom/cmd-db.h>
-#include <soc/qcom/rpmh.h>
-#include <soc/qcom/tcs.h>
+#include <platform/soc/qcom/cmd-db.h>
+#include <platform/soc/qcom/rpmh.h>
+#include <platform/soc/qcom/tcs.h>
 
 #include "icc-rpmh.h"
 

@@ -13,7 +13,7 @@
 #include <linux/platform_device.h>
 #include <linux/sizes.h>
 #include <linux/slab.h>
-#include <linux/soc/qcom/smem.h>
+#include <platform/linux/soc/qcom/smem.h>
 
 /*
  * The Qualcomm shared memory system is a allocate only heap structure that

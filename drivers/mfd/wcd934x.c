@@ -15,7 +15,7 @@
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
-#include <linux/slimbus.h>
+#include <platform/linux/slimbus.h>
 
 #define WCD934X_REGMAP_IRQ_REG(_irq, _off, _mask)		\
 	[_irq] = {						\

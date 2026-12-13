@@ -23,9 +23,9 @@
 #include <linux/spinlock.h>
 #include <linux/wait.h>
 
-#include <soc/qcom/cmd-db.h>
-#include <soc/qcom/tcs.h>
-#include <dt-bindings/soc/qcom,rpmh-rsc.h>
+#include <platform/soc/qcom/cmd-db.h>
+#include <platform/soc/qcom/tcs.h>
+#include <platform/dt-bindings/soc/qcom,rpmh-rsc.h>
 
 #include "rpmh-internal.h"
 

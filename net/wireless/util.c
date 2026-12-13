@@ -11,8 +11,8 @@
 #include <linux/bitops.h>
 #include <linux/etherdevice.h>
 #include <linux/slab.h>
-#include <linux/ieee80211.h>
-#include <net/cfg80211.h>
+#include <platform/linux/ieee80211.h>
+#include <platform/net/cfg80211.h>
 #include <net/ip.h>
 #include <net/dsfield.h>
 #include <linux/if_vlan.h>
