@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += snd-soc-max98927.o
+snd-soc-max98927-y := max98927.o
+obj-m += snd-soc-rl6231.o
+snd-soc-rl6231-y := rl6231.o
+obj-m += snd-soc-rt5663.o
+snd-soc-rt5663-y := rt5663.o
+obj-m += snd-soc-tfa98xx.o
+snd-soc-tfa98xx-y := tfa9874/tfa98xx.o tfa9874/tfa_container.o tfa9874/tfa_dsp.o tfa9874/tfa_init.o
+obj-m += snd-soc-wcd-mbhc.o
+snd-soc-wcd-mbhc-y := wcd-mbhc-v2.o
+obj-m += snd-soc-wcd934x.o
+snd-soc-wcd934x-y := wcd-clsh-v2.o wcd934x.o
+obj-m += snd-soc-wsa881x.o
+snd-soc-wsa881x-y := wsa881x.o
+ccflags-y += -I$(src)

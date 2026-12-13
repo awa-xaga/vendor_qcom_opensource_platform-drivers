@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += sdhci-msm.o
+obj-m += cqhci.o
+cqhci-y := cqhci-core.o cqhci-crypto.o
+ccflags-y += -I$(src)

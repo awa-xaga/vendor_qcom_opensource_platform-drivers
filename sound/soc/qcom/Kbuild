@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += snd-soc-sdm845.o
+snd-soc-sdm845-y := sdm845.o
+obj-m += snd-soc-qcom-common.o
+snd-soc-qcom-common-y := common.o
+ccflags-y += -I$(src)

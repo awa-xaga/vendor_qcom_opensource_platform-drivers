@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += qcrypto.o
+qcrypto-y := core.o common.o dma.o sha.o skcipher.o aead.o
+ccflags-y += -I$(src)

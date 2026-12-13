@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += regmap-slimbus.o
+obj-m += regmap-spmi.o
+obj-m += regmap-sdw.o
+obj-m += qti-regmap-debugfs.o
+ccflags-y += -I$(src)

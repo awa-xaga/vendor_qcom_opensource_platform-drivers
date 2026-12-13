@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += qcom-spmi-adc5.o
+obj-m += qcom-rradc.o
+obj-m += qcom-vadc-common.o
+ccflags-y += -I$(src)

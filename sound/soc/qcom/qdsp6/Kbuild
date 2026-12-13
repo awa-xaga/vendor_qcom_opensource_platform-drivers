@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += q6dsp-common.o
+obj-m += q6core.o
+obj-m += q6afe.o
+obj-m += q6afe-dai.o
+obj-m += q6afe-clocks.o
+obj-m += q6adm.o
+obj-m += q6routing.o
+obj-m += q6asm.o
+obj-m += q6asm-dai.o
+ccflags-y += -I$(src)

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += dwc3-msm.o
+dwc3-msm-y := dwc3-msm-core.o debug_ipc.o dwc3-msm-ops.o
+ccflags-y += -I$(src)
+CFLAGS_dwc3-msm-core.o := -I$(srctree)/drivers/usb/host

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += clk-qcom.o
+clk-qcom-y := common.o vdd-class.o clk-regmap.o clk-alpha-pll.o clk-opp.o clk-pll.o clk-rcg.o clk-rcg2.o clk-branch.o clk-regmap-divider.o clk-regmap-mux.o clk-regmap-mux-div.o clk-regmap-phy-mux.o clk-hfpll.o reset.o clk-pm.o clk-debug.o gdsc.o
+obj-m += clk-dummy.o
+obj-m += gdsc-regulator.o
+obj-m += clk-rpmh.o
+obj-m += clk-smd-rpm.o
+obj-m += camcc-sdm845.o
+obj-m += debugcc-sdm845.o
+obj-m += dispcc-sdm845.o
+obj-m += gcc-sdm845.o
+obj-m += gpucc-sdm845.o
+obj-m += lpasscc-sdm845.o
+obj-m += videocc-sdm845.o
+ccflags-y += -I$(src)

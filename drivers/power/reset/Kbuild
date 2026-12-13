@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += msm-poweroff.o
+obj-m += qcom-pon.o
+obj-m += reboot-mode.o
+ccflags-y += -I$(src)

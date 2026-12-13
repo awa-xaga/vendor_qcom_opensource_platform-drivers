@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += qcom_glink.o
+qcom_glink-y := qcom_glink_native.o qcom_glink_ssr.o qcom_glink_memshare.o
+obj-m += rpm-smd.o
+obj-m += qcom_glink_smem.o
+obj-m += qcom_smd.o
+ccflags-y += -I$(src)

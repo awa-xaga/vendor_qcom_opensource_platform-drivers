@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += fpc1020_tee.o
+ccflags-y += -I$(src)

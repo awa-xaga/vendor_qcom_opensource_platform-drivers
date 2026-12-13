@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += pm8941-pwrkey.o
+obj-m += qpnp-power-on.o
+obj-m += qti-haptics.o
+ccflags-y += -I$(src)

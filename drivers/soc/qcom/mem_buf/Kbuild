@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += mem_buf.o
+mem_buf-y := mem-buf.o
+obj-m += mem_buf_dev.o
+mem_buf_dev-y := mem-buf-dev.o mem_buf_dma_buf.o mem-buf-ids.o
+ccflags-y += -I$(src)

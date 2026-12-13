@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += silead_fp_platform.o
+ccflags-y += -I$(src)
+ccflags-y += -DBSP_SIL_PLAT_QCOM -DBSP_SIL_POWER_SUPPLY_REGULATOR

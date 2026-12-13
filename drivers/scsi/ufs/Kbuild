@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += ufs_qcom.o
+ufs_qcom-y := ufs-qcom.o ufs-qcom-ice.o
+obj-m += ufshcd-crypto-qti.o
+ccflags-y += -I$(src)

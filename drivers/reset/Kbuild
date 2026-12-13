@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += reset-qcom-aoss.o
+obj-m += reset-qcom-pdc.o
+ccflags-y += -I$(src)

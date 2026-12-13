@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += qcom-rng.o
+ccflags-y += -I$(src)

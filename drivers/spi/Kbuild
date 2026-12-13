@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += spi-msm-geni.o
+obj-m += spi-qcom-qspi.o
+ccflags-y += -I$(src)

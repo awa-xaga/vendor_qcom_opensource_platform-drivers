@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += tri_state_key.o
+ccflags-y += -I$(src)

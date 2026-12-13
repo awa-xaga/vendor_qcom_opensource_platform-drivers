@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += phy-qcom-qmp.o
+obj-m += phy-qcom-qusb2.o
+obj-m += phy-qcom-ufs.o
+obj-m += phy-qcom-ufs-qmp-v4-kalama.o
+obj-m += phy-qcom-ufs-qmp-v4-waipio.o
+obj-m += phy-qcom-ufs-qmp-v4.o
+obj-m += phy-qcom-ufs-qmp-v4-khaje.o
+obj-m += phy-qcom-ufs-qmp-v4-lahaina.o
+obj-m += phy-qcom-ufs-qmp-v4-kona.o
+obj-m += phy-qcom-ufs-qmp-v4-crow.o
+obj-m += phy-qcom-ufs-qmp-v3.o
+ccflags-y += -I$(src)

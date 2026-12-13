@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += boot_mode.o
+obj-m += msm_drm_notify.o
+ccflags-y += -I$(src)

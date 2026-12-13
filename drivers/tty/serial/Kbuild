@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += msm_geni_serial.o
+ccflags-y += -I$(src)
+CFLAGS_msm_geni_serial.o := -D__DISABLE_TRACE_MMIO__

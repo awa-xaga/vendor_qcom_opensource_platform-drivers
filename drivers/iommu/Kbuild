@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += msm_dma_iommu_mapping.o
+obj-m += qcom_iommu_util.o
+qcom_iommu_util-y := qcom-iommu-util.o qcom-dma-iommu-generic.o io-pgtable-fast.o dma-mapping-fast.o qcom-io-pgtable-arm.o qcom-io-pgtable-alloc.o
+obj-m += iommu-logger.o
+obj-m += qcom_iommu_debug.o
+qcom_iommu_debug-y := qcom-iommu-debug.o qcom-iommu-debug-user.o
+ccflags-y += -I$(src)

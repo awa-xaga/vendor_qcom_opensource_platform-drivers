@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += icc-bcm-voter.o
+icc-bcm-voter-y := bcm-voter.o
+obj-m += icc-osm-l3.o
+icc-osm-l3-y := osm-l3.o
+obj-m += icc-rpmh.o
+obj-m += qnoc-sdm845.o
+qnoc-sdm845-y := sdm845.o
+obj-m += icc-debug.o
+ccflags-y += -I$(src)

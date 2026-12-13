@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += qcom_pil_info.o
+obj-m += rproc_qcom_common.o
+rproc_qcom_common-y := qcom_common.o qcom_tracepoints.o
+obj-m += qcom_q6v5.o
+obj-m += qcom_q6v5_adsp.o
+obj-m += qcom_q6v5_mss.o
+obj-m += qcom_q6v5_pas.o
+obj-m += qcom_q6v5_wcss.o
+obj-m += qcom_sysmon.o
+obj-m += qcom_wcnss_pil.o
+qcom_wcnss_pil-y := qcom_wcnss.o qcom_wcnss_iris.o
+ccflags-y += -I$(src)

@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += leds-qpnp-flash-v2.o
+ccflags-y += -I$(src)

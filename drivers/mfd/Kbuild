@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += wcd934x.o
+obj-m += qcom-i2c-pmic.o
+obj-m += qcom-spmi-pmic.o
+ccflags-y += -I$(src)

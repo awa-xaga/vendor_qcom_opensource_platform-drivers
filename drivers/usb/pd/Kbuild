@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += usbpd.o
+usbpd-y := policy_engine.o
+obj-m += qpnp-pdphy.o
+ccflags-y += -I$(src)

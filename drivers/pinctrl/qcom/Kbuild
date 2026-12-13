@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += pinctrl-msm.o
+obj-m += pinctrl-spmi-gpio.o
+obj-m += pinctrl-spmi-mpp.o
+obj-m += pinctrl-sdm845.o
+ccflags-y += -I$(src)

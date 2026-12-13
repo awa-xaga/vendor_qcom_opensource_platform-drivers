@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += v4l2-fwnode.o
+obj-m += v4l2-async.o
+ccflags-y += -I$(src)

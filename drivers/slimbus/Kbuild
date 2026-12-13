@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += slimbus.o
+slimbus-y := core.o messaging.o sched.o stream.o
+obj-m += slim-qcom-ngd-ctrl.o
+slim-qcom-ngd-ctrl-y := qcom-ngd-ctrl.o
+ccflags-y += -I$(src)
