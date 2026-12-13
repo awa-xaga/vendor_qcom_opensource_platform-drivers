@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Reduced external-module Kbuild for the SDM845/fajita QSEECOM module.
+
+LINUXINCLUDE += -I$(SSG_MODULE_ROOT)/ \
+                -I$(SSG_MODULE_ROOT)/linux/ \
+                -include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_qseecom.h
+
+obj-$(CONFIG_QSEECOM) += qseecom_dlkm.o
+qseecom_dlkm-objs := qseecom/qseecom.o
+ifdef CONFIG_COMPAT
+    qseecom_dlkm-objs += qseecom/qseecom_32bit_impl.o
+endif
