@@ -783,7 +783,7 @@ static int qpnp_tm_probe(struct platform_device *pdev)
 		chip->has_temp_dac = true;
 	else if (subtype == QPNP_TM_SUBTYPE_GEN2 && dig_major >= 1)
 		chip->temp_map = &temp_map_gen2_v1;
-	else if (subtype == QPNP_TM_SUBTYPE_GEN1)
+	else if (subtype == QPNP_TM_SUBTYPE_GEN1 || subtype == QPNP_TM_SUBTYPE_GEN2)
 		chip->temp_map = &temp_map_gen1;
 
 	if (chip->has_temp_dac) {
