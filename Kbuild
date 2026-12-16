@@ -81,6 +81,7 @@ obj-m += drivers/spi/
 obj-m += drivers/spmi/
 obj-m += drivers/thermal/qcom/
 obj-m += drivers/tty/serial/
+obj-m += drivers/uio/msm_sharedmem/
 obj-m += drivers/usb/dwc3/
 obj-m += drivers/usb/pd/
 obj-m += drivers/usb/phy/
