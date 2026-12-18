@@ -11,6 +11,7 @@
 #include <sound/pcm_params.h>
 #include <sound/jack.h>
 #include <sound/soc.h>
+#include <sound/control.h>
 #include <linux/soundwire/sdw.h>
 #include <uapi/linux/input-event-codes.h>
 #include "common.h"
@@ -29,6 +30,7 @@
 #define SLIM_MAX_TX_PORTS 16
 #define SLIM_MAX_RX_PORTS 13
 #define WCD934X_DEFAULT_MCLK_RATE	9600000
+#define CVD_VERSION_STRING_MAX_SIZE	31
 
 struct sdm845_snd_data {
 	struct snd_soc_jack jack;
@@ -527,6 +529,35 @@ static int sdm845_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 	return 0;
 }
 
+static int sdm845_cvd_version_info(struct snd_kcontrol *kcontrol,
+				   struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_BYTES;
+	uinfo->count = CVD_VERSION_STRING_MAX_SIZE;
+
+	return 0;
+}
+
+static int sdm845_cvd_version_get(struct snd_kcontrol *kcontrol,
+				  struct snd_ctl_elem_value *ucontrol)
+{
+	memset(ucontrol->value.bytes.data, 0, CVD_VERSION_STRING_MAX_SIZE);
+	strscpy((char *)ucontrol->value.bytes.data, "2.4",
+		CVD_VERSION_STRING_MAX_SIZE);
+
+	return 0;
+}
+
+static const struct snd_kcontrol_new sdm845_snd_controls[] = {
+	{
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+		.access = SNDRV_CTL_ELEM_ACCESS_READ,
+		.name = "CVD Version",
+		.info = sdm845_cvd_version_info,
+		.get = sdm845_cvd_version_get,
+	},
+};
+
 static const struct snd_soc_dapm_widget sdm845_snd_widgets[] = {
 	SND_SOC_DAPM_HP("Headphone Jack", NULL),
 	SND_SOC_DAPM_MIC("Headset Mic", NULL),
@@ -566,6 +597,8 @@ static int sdm845_snd_platform_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	card->driver_name = DRIVER_NAME;
+	card->controls = sdm845_snd_controls;
+	card->num_controls = ARRAY_SIZE(sdm845_snd_controls);
 	card->dapm_widgets = sdm845_snd_widgets;
 	card->num_dapm_widgets = ARRAY_SIZE(sdm845_snd_widgets);
 	card->dev = dev;
