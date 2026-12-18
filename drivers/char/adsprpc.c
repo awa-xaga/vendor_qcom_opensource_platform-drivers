@@ -6831,6 +6831,7 @@ int fastrpc_check_pd_status(struct fastrpc_file *fl, char *sloc_name)
 {
 	int err = 0, session = -1, cid = -1;
 	struct fastrpc_apps *me = &gfa;
+	struct fastrpc_static_pd *spd;
 
 	if (fl->servloc_name && sloc_name
 		&& !strcmp(fl->servloc_name, sloc_name)) {
@@ -6842,9 +6843,12 @@ int fastrpc_check_pd_status(struct fastrpc_file *fl, char *sloc_name)
 			SENSORS_PDR_ADSP_SERVICE_LOCATION_CLIENT_NAME) ||
 			!strcmp(fl->servloc_name,
 			SENSORS_PDR_SLPI_SERVICE_LOCATION_CLIENT_NAME)) {
+			spd = &me->channel[cid].spd[session];
+			if (!spd->pdrhandle)
+				goto bail;
 			err = wait_event_interruptible(
-			me->channel[cid].spd[session].wait_for_pdup,
-			atomic_read(&me->channel[cid].spd[session].ispdup));
+			spd->wait_for_pdup,
+			atomic_read(&spd->ispdup));
 			goto bail;
 		}
 	}
