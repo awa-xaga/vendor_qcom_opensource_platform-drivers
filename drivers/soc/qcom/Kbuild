@@ -38,5 +38,6 @@ minidump-y := msm_minidump.o minidump_log.o minidump_smem.o
 obj-m += qcom_va_minidump.o
 obj-m += cx_ipeak.o
 obj-m += sensors_ssc.o
+obj-m += adsp_loader.o
 obj-m += project_info.o
 ccflags-y += -I$(src)
