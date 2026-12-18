@@ -2011,8 +2011,6 @@ static int qcom_slim_ngd_probe(struct platform_device *pdev)
 	SLIM_INFO(ctrl, "SLIM %s:PM get_noresume count:%d\n", __func__,
 		atomic_read(&ctrl->ctrl.dev->power.usage_count));
 
-	INIT_WORK(&ctrl->m_work, qcom_slim_ngd_master_worker);
-	INIT_WORK(&ctrl->ngd_up_work, qcom_slim_ngd_up_worker);
 	ctrl->mwq = create_singlethread_workqueue("ngd_master");
 	if (!ctrl->mwq) {
 		dev_err(&pdev->dev, "Failed to start master worker\n");
@@ -2171,6 +2169,8 @@ static int qcom_slim_ngd_ctrl_probe(struct platform_device *pdev)
 	init_completion(&ctrl->xfer_done);
 	init_completion(&ctrl->sync_done);
 	init_completion(&ctrl->tx_sent);
+	INIT_WORK(&ctrl->m_work, qcom_slim_ngd_master_worker);
+	INIT_WORK(&ctrl->ngd_up_work, qcom_slim_ngd_up_worker);
 
 	ctrl->pdr = pdr_handle_alloc(slim_pd_status, ctrl);
 	if (IS_ERR(ctrl->pdr)) {
