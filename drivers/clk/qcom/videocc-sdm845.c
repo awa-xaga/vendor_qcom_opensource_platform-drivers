@@ -395,6 +395,13 @@ static int video_cc_sdm845_probe(struct platform_device *pdev)
 	sdm670 = of_device_is_compatible(pdev->dev.of_node,
 			"qcom,sdm670-videocc");
 
+	if (of_property_read_bool(pdev->dev.of_node, "power-domain-names")) {
+		ret = sdm845_attach_vdd_domains(&pdev->dev,
+						&video_cc_sdm845_desc);
+		if (ret)
+			return ret;
+	}
+
 	regmap = qcom_cc_map(pdev, &video_cc_sdm845_desc);
 	if (IS_ERR(regmap))
 		return PTR_ERR(regmap);
