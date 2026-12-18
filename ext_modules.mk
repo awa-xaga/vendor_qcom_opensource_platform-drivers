@@ -42,9 +42,9 @@ VENDOR_BASE_ARGS := \
 	KERNEL_ROOT=$(PLAT_SRC) \
 	KCFLAGS="$(VENDOR_KCFLAGS)"
 
-.PHONY: all platform display camera securemsm gpu wlan_platform qcacld
+.PHONY: all platform display camera securemsm gpu video wlan_platform qcacld
 
-all: platform display camera securemsm gpu wlan_platform qcacld
+all: platform display camera securemsm gpu video wlan_platform qcacld
 
 platform:
 	@rm -rf $(PLAT_OUT) && mkdir -p $(STAGE_ROOT)
@@ -120,6 +120,16 @@ else
 		INSTALL_MOD_DIR=extra/graphics-kernel-legacy modules_install
 endif
 
+video: platform
+	@rm -rf $(STAGE_ROOT)/video-drivers-legacy && mkdir -p $(STAGE_ROOT)
+	@cp -a $(VENDOR_ROOT)/video-drivers-legacy $(STAGE_ROOT)/video-drivers-legacy
+	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(STAGE_ROOT)/video-drivers-legacy \
+		$(VENDOR_BASE_ARGS) \
+		KBUILD_EXTRA_SYMBOLS="$(PLAT_SYMVERS)" \
+		modules
+	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(STAGE_ROOT)/video-drivers-legacy $(INSTALL_FLAGS) \
+		INSTALL_MOD_DIR=extra/video-drivers-legacy modules_install
+
 wlan_platform: platform
 	@rm -rf $(STAGE_ROOT)/wlan-platform && mkdir -p $(STAGE_ROOT)
 	@cp -a $(VENDOR_ROOT)/wlan/platform $(STAGE_ROOT)/wlan-platform
@@ -156,6 +166,7 @@ qcacld: platform wlan_platform
 		WLAN_PROFILE=fajita \
 		MODNAME=wlan \
 		DEVNAME=wlan \
+		WLAN_CTRL_NAME=wlan \
 		CONFIG_QCA_CLD_WLAN=m \
 		CONFIG_QCA_WIFI_2_0=1 \
 		CONFIG_QCA_WIFI_ISOC=0 \
