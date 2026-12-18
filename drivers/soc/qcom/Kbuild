@@ -39,5 +39,6 @@ obj-m += qcom_va_minidump.o
 obj-m += cx_ipeak.o
 obj-m += sensors_ssc.o
 obj-m += adsp_loader.o
+obj-m += subsys-pil-tz.o
 obj-m += project_info.o
 ccflags-y += -I$(src)

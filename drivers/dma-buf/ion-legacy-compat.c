@@ -266,7 +266,14 @@ static struct dma_buf *ion_alloc_buffer(u64 len, u32 mask, u32 flags)
 	return buffer;
 }
 
-static int ion_alloc(void __user *arg)
+struct dma_buf *ion_alloc(size_t len, unsigned int heap_id_mask,
+			  unsigned int flags)
+{
+	return ion_alloc_buffer(len, heap_id_mask, flags);
+}
+EXPORT_SYMBOL_GPL(ion_alloc);
+
+static int ion_ioctl_alloc(void __user *arg)
 {
 	struct ion_allocation_data data;
 	struct dma_buf *buffer;
@@ -446,7 +453,7 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
 	switch (cmd) {
 	case ION_IOC_ALLOC:
-		return ion_alloc(argp);
+		return ion_ioctl_alloc(argp);
 	case ION_IOC_HEAP_QUERY:
 		return ion_heap_query(argp);
 	case ION_IOC_ALLOC_OLD:
