@@ -90,7 +90,8 @@ int qcom_snd_parse_of(struct snd_soc_card *card)
 			goto err;
 		}
 		link->cpus->of_node = args.np;
-		link->id = args.args[0];
+		if (of_property_read_u32(np, "qcom,pcm-id", &link->id))
+			link->id = args.args[0];
 
 		ret = snd_soc_of_get_dai_name(cpu, &link->cpus->dai_name);
 		if (ret) {

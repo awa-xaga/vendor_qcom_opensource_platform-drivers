@@ -1214,6 +1214,7 @@ static const struct snd_soc_dapm_widget q6asm_dapm_widgets[] = {
 
 static const struct snd_soc_component_driver q6asm_fe_dai_component = {
 	.name		= DRV_NAME,
+	.use_dai_pcm_id	= true,
 	.open		= q6asm_dai_open,
 	.hw_params	= q6asm_dai_hw_params,
 	.close		= q6asm_dai_close,
