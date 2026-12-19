@@ -181,10 +181,30 @@ static void init_enhance_dash_exist_node(void)
 }
 
 //for mcu_data irq delay issue 2017.10.14@Infi
+static struct pm_qos_request dash_idle_qos_req;
+static bool dash_idle_qos_active;
+
 static void msm_cpuidle_set_sleep_disable(bool disable)
 {
-	/* 5.15 has no downstream LPM-levels hook; the wakeup source held by
-	 * the firmware update path keeps the SoC awake during the transfer. */
+	/*
+	 * The DASH MCU protocol bit-bangs AP_CLK/AP_DATA with millisecond
+	 * timing.  During usleep_range() the SoC must not enter the deeper
+	 * PSCI idle states, otherwise the wakeup latency corrupts the
+	 * shifted bits.  A zero CPU-latency QoS request keeps the menu
+	 * governor on WFI, matching the downstream LPM sleep-disable hook.
+	 */
+	if (disable == dash_idle_qos_active)
+		return;
+
+	if (disable) {
+		cpu_latency_qos_add_request(&dash_idle_qos_req, 0);
+		dash_idle_qos_active = true;
+	} else {
+		cpu_latency_qos_remove_request(&dash_idle_qos_req);
+		dash_idle_qos_active = false;
+	}
+
+	pr_info("%s:sleep_disabled=%d\n", __func__, disable);
 }
 
 static int is_usb_pluged(void)
