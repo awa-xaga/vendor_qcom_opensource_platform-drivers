@@ -29,6 +29,7 @@
 #include <platform/linux/soc/qcom/mdt_loader.h>
 #include <linux/iopoll.h>
 #include <linux/slab.h>
+#include <linux/workqueue.h>
 
 #include "remoteproc_internal.h"
 #include "qcom_common.h"
@@ -205,6 +206,9 @@ struct q6v5 {
 	int mba_perm;
 	const char *hexagon_mdt_image;
 	int version;
+	unsigned int auto_boot_tries;
+
+	struct delayed_work auto_boot_work;
 };
 
 enum {
@@ -1699,6 +1703,39 @@ static int q6v5_alloc_memory_region(struct q6v5 *qproc)
 	return 0;
 }
 
+#define Q6V5_AUTO_BOOT_DELAY_MS	500
+#define Q6V5_AUTO_BOOT_MAX_TRIES	60
+
+static void q6v5_auto_boot_work(struct work_struct *work)
+{
+	struct q6v5 *qproc = container_of(to_delayed_work(work),
+					  struct q6v5, auto_boot_work);
+	struct rproc *rproc = qproc->rproc;
+	int ret;
+
+	if (rproc->state != RPROC_OFFLINE)
+		return;
+
+	if (qproc->auto_boot_tries++ >= Q6V5_AUTO_BOOT_MAX_TRIES) {
+		dev_err(qproc->dev, "modem firmware not available, giving up\n");
+		return;
+	}
+
+	ret = rproc_boot(rproc);
+	if (!ret) {
+		dev_info(qproc->dev, "modem auto-booted\n");
+		return;
+	}
+
+	if (ret == -ENOENT || ret == -EPROBE_DEFER || ret == -EAGAIN) {
+		schedule_delayed_work(&qproc->auto_boot_work,
+				      msecs_to_jiffies(Q6V5_AUTO_BOOT_DELAY_MS));
+		return;
+	}
+
+	dev_err(qproc->dev, "modem auto-boot failed: %d\n", ret);
+}
+
 static int q6v5_probe(struct platform_device *pdev)
 {
 	const struct rproc_hexagon_res *desc;
@@ -1835,6 +1872,10 @@ static int q6v5_probe(struct platform_device *pdev)
 	if (ret)
 		goto remove_sysmon_subdev;
 
+	INIT_DELAYED_WORK(&qproc->auto_boot_work, q6v5_auto_boot_work);
+	schedule_delayed_work(&qproc->auto_boot_work,
+			      msecs_to_jiffies(Q6V5_AUTO_BOOT_DELAY_MS));
+
 	return 0;
 
 remove_sysmon_subdev:
@@ -1858,6 +1899,7 @@ static int q6v5_remove(struct platform_device *pdev)
 	struct q6v5 *qproc = platform_get_drvdata(pdev);
 	struct rproc *rproc = qproc->rproc;
 
+	cancel_delayed_work_sync(&qproc->auto_boot_work);
 	rproc_del(rproc);
 
 	qcom_remove_sysmon_subdev(qproc->sysmon);
