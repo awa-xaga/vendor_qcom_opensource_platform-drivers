@@ -702,6 +702,8 @@ static int fg_batt_missing_config(struct fg_dev *fg, bool enable)
 	return rc;
 }
 
+/* david.liu@bsp, 20171023 Battery & Charging porting */
+#define OP_SW_DEFAULT_ID 200000
 static int fg_get_batt_id(struct fg_dev *fg)
 {
 	struct fg_gen3_chip *chip = container_of(fg, struct fg_gen3_chip, fg);
@@ -726,7 +728,8 @@ static int fg_get_batt_id(struct fg_dev *fg)
 	msleep(chip->dt.bmd_en_delay_ms);
 
 	fg_dbg(fg, FG_STATUS, "batt_id: %d\n", batt_id);
-	fg->batt_id_ohms = batt_id;
+	/* Yangfb@bsp, 20170110 Add OP battery profile */
+	fg->batt_id_ohms = OP_SW_DEFAULT_ID;
 out:
 	ret = fg_batt_missing_config(fg, true);
 	if (ret < 0) {
@@ -882,9 +885,11 @@ static int fg_delta_bsoc_irq_en_cb(struct votable *votable, void *data,
 
 	if (enable) {
 		enable_irq(fg->irqs[BSOC_DELTA_IRQ].irq);
-		enable_irq_wake(fg->irqs[BSOC_DELTA_IRQ].irq);
+		if (fg->irqs[BSOC_DELTA_IRQ].wakeable)
+			enable_irq_wake(fg->irqs[BSOC_DELTA_IRQ].irq);
 	} else {
-		disable_irq_wake(fg->irqs[BSOC_DELTA_IRQ].irq);
+		if (fg->irqs[BSOC_DELTA_IRQ].wakeable)
+			disable_irq_wake(fg->irqs[BSOC_DELTA_IRQ].irq);
 		disable_irq_nosync(fg->irqs[BSOC_DELTA_IRQ].irq);
 	}
 
@@ -3973,14 +3978,161 @@ static int fg_gen3_psy_get_property(struct power_supply *psy,
 			       enum power_supply_property psp,
 			       union power_supply_propval *pval)
 {
-	if (psp == POWER_SUPPLY_PROP_TYPE)
-		pval->intval = POWER_SUPPLY_TYPE_MAINS;
+	struct fg_gen3_chip *chip = power_supply_get_drvdata(psy);
+	struct fg_dev *fg = &chip->fg;
+	int rc = 0;
 
-	return 0;
+	switch (psp) {
+	case POWER_SUPPLY_PROP_TYPE:
+		pval->intval = POWER_SUPPLY_TYPE_MAINS;
+		break;
+	case POWER_SUPPLY_PROP_CAPACITY:
+	case POWER_SUPPLY_PROP_FG_CAPACITY:
+		if (psp == POWER_SUPPLY_PROP_CAPACITY &&
+		    fg->use_external_fg && external_fg &&
+		    external_fg->get_battery_soc)
+			pval->intval = external_fg->get_battery_soc();
+		else
+			rc = fg_get_prop_capacity(fg, &pval->intval);
+		break;
+	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+	case POWER_SUPPLY_PROP_FG_VOLTAGE_NOW:
+		if (psp == POWER_SUPPLY_PROP_VOLTAGE_NOW &&
+		    fg->use_external_fg && external_fg &&
+		    external_fg->get_battery_mvolts)
+			pval->intval = external_fg->get_battery_mvolts();
+		else
+			rc = fg_get_battery_voltage(fg, &pval->intval);
+		break;
+	case POWER_SUPPLY_PROP_CURRENT_NOW:
+	case POWER_SUPPLY_PROP_FG_CURRENT_NOW:
+		if (psp == POWER_SUPPLY_PROP_CURRENT_NOW &&
+		    fg->use_external_fg && external_fg &&
+		    external_fg->get_average_current)
+			pval->intval = external_fg->get_average_current();
+		else
+			rc = fg_get_battery_current(fg, &pval->intval);
+		break;
+	case POWER_SUPPLY_PROP_TEMP:
+		if (fg->use_external_fg && external_fg &&
+		    external_fg->get_battery_temperature)
+			pval->intval = external_fg->get_battery_temperature();
+		else
+			rc = fg_get_battery_temp(fg, &pval->intval);
+		break;
+	case POWER_SUPPLY_PROP_BATTERY_HEALTH:
+		if (fg->use_external_fg && external_fg &&
+		    external_fg->get_batt_health)
+			pval->intval = external_fg->get_batt_health();
+		else
+			pval->intval = -1;
+		break;
+	case POWER_SUPPLY_PROP_REMAINING_CAPACITY:
+		if (fg->use_external_fg && external_fg &&
+		    external_fg->get_batt_remaining_capacity)
+			pval->intval =
+				external_fg->get_batt_remaining_capacity();
+		else
+			rc = -EINVAL;
+		break;
+	case POWER_SUPPLY_PROP_BQ_SOC:
+		if (fg->use_external_fg && external_fg &&
+		    external_fg->get_batt_bq_soc)
+			pval->intval = external_fg->get_batt_bq_soc();
+		else
+			pval->intval = 50;
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
+		if (fg->use_external_fg && external_fg &&
+		    external_fg->get_batt_design_capacity)
+			pval->intval =
+				external_fg->get_batt_design_capacity();
+		else
+			pval->intval = chip->cl.nom_cap_uah;
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_FULL:
+		if (fg->use_external_fg && external_fg &&
+		    external_fg->get_batt_full_chg_capacity)
+			pval->intval =
+				external_fg->get_batt_full_chg_capacity();
+		else
+			pval->intval = chip->cl.learned_cc_uah;
+		break;
+	case POWER_SUPPLY_PROP_RESISTANCE_ID:
+		pval->intval = fg->batt_id_ohms;
+		break;
+	case POWER_SUPPLY_PROP_REAL_CAPACITY:
+		rc = fg_get_prop_real_capacity(fg, &pval->intval);
+		break;
+	default:
+		rc = -EINVAL;
+		break;
+	}
+
+	return rc;
+}
+
+static int fg_gen3_psy_set_property(struct power_supply *psy,
+			       enum power_supply_property psp,
+			       const union power_supply_propval *pval)
+{
+	struct fg_gen3_chip *chip = power_supply_get_drvdata(psy);
+	struct fg_dev *fg = &chip->fg;
+	int rc = 0;
+
+	switch (psp) {
+	case POWER_SUPPLY_PROP_SET_ALLOW_READ_EXTERN_FG_IIC:
+		if (fg->use_external_fg && external_fg &&
+		    external_fg->set_allow_reading)
+			rc = external_fg->set_allow_reading(pval->intval);
+		break;
+	case POWER_SUPPLY_PROP_UPDATE_LCD_IS_OFF:
+		if (fg->use_external_fg && external_fg &&
+		    external_fg->set_lcd_off_status)
+			rc = external_fg->set_lcd_off_status(pval->intval);
+		break;
+	case POWER_SUPPLY_PROP_CC_TO_CV_POINT:
+		/* Reserved for future CC-to-CV setpoint support. */
+		break;
+	default:
+		rc = -EINVAL;
+		break;
+	}
+
+	return rc;
+}
+
+static int fg_gen3_psy_prop_is_writeable(struct power_supply *psy,
+					 enum power_supply_property psp)
+{
+	switch (psp) {
+	case POWER_SUPPLY_PROP_SET_ALLOW_READ_EXTERN_FG_IIC:
+	case POWER_SUPPLY_PROP_UPDATE_LCD_IS_OFF:
+		return 1;
+	default:
+		return 0;
+	}
 }
 
 static enum power_supply_property fg_psy_props[] = {
 	POWER_SUPPLY_PROP_TYPE,
+	POWER_SUPPLY_PROP_CAPACITY,
+	POWER_SUPPLY_PROP_FG_CAPACITY,
+	POWER_SUPPLY_PROP_VOLTAGE_NOW,
+	POWER_SUPPLY_PROP_FG_VOLTAGE_NOW,
+	POWER_SUPPLY_PROP_CURRENT_NOW,
+	POWER_SUPPLY_PROP_FG_CURRENT_NOW,
+	POWER_SUPPLY_PROP_TEMP,
+	POWER_SUPPLY_PROP_BATTERY_HEALTH,
+	POWER_SUPPLY_PROP_REMAINING_CAPACITY,
+	POWER_SUPPLY_PROP_BQ_SOC,
+	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
+	POWER_SUPPLY_PROP_CHARGE_FULL,
+	POWER_SUPPLY_PROP_RESISTANCE_ID,
+	POWER_SUPPLY_PROP_REAL_CAPACITY,
+	POWER_SUPPLY_PROP_SET_ALLOW_READ_EXTERN_FG_IIC,
+	POWER_SUPPLY_PROP_UPDATE_LCD_IS_OFF,
+	POWER_SUPPLY_PROP_CC_TO_CV_POINT,
 };
 
 static const struct power_supply_desc fg_psy_desc = {
@@ -3989,6 +4141,8 @@ static const struct power_supply_desc fg_psy_desc = {
 	.properties = fg_psy_props,
 	.num_properties = ARRAY_SIZE(fg_psy_props),
 	.get_property = fg_gen3_psy_get_property,
+	.set_property = fg_gen3_psy_set_property,
+	.property_is_writeable = fg_gen3_psy_prop_is_writeable,
 };
 /* INIT FUNCTIONS STAY HERE */
 

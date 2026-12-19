@@ -5,3 +5,5 @@ obj-m += qpnp-fg-gen3-main.o
 qpnp-fg-gen3-main-y := qpnp-fg-gen3.o fg-memif.o fg-util.o battery-profile-loader.o
 obj-m += bq27541_fuelgauger.o
 ccflags-y += -I$(src)
+obj-m += oneplus_fastchg.o
+obj-m += op_dash_adapter.o
