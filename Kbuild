@@ -26,6 +26,7 @@ $(shell awk 'BEGIN { \
 subdir-ccflags-y += -I$(platform_root)/include -I$(platform_root)/include/uapi
 subdir-ccflags-y += -include $(platform_autoconf)
 obj-m += drivers/base/regmap/
+obj-m += drivers/bluetooth/
 obj-m += drivers/char/
 obj-m += drivers/clk/qcom/
 obj-m += drivers/cpufreq/

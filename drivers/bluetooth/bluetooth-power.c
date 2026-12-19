@@ -30,6 +30,12 @@
 #if defined CONFIG_BT_SLIM_QCA6390 || defined CONFIG_BTFM_SLIM_WCN3990
 #include "btfm_slim.h"
 #include "btfm_slim_slave.h"
+#else
+#define QCA_HSP_SOC_ID_0100	0x400C0100
+#define QCA_HSP_SOC_ID_0110	0x400C0110
+#define QCA_HSP_SOC_ID_0200	0x400C0200
+#define QCA_HSP_SOC_ID_0210	0x400C0210
+#define QCA_HSP_SOC_ID_1211	0x400C1211
 #endif
 #include <linux/fs.h>
 
