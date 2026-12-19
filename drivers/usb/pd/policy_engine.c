@@ -171,20 +171,20 @@ static const char * const usbpd_ext_msg_strings[] = {
 };
 
 enum iio_psy_property {
-	POWER_SUPPLY_PROP_PD_ACTIVE = 0,
-	POWER_SUPPLY_PROP_TYPEC_CC_ORIENTATION,
-	POWER_SUPPLY_PROP_CONNECTOR_TYPE,
-	POWER_SUPPLY_PROP_TYPEC_POWER_ROLE,
-	POWER_SUPPLY_PROP_PD_USB_SUSPEND_SUPPORTED,
-	POWER_SUPPLY_PROP_TYPEC_SRC_RP,
-	POWER_SUPPLY_PROP_PD_IN_HARD_RESET,
-	POWER_SUPPLY_PROP_PD_CURRENT_MAX,
-	POWER_SUPPLY_PROP_PR_SWAP,
-	POWER_SUPPLY_PROP_PD_VOLTAGE_MIN,
-	POWER_SUPPLY_PROP_PD_VOLTAGE_MAX,
-	POWER_SUPPLY_PROP_REAL_TYPE,
-	POWER_SUPPLY_PROP_TYPEC_MODE,
-	POWER_SUPPLY_PROP_PE_START,
+	IIO_PSY_PROP_PD_ACTIVE = 0,
+	IIO_PSY_PROP_TYPEC_CC_ORIENTATION,
+	IIO_PSY_PROP_CONNECTOR_TYPE,
+	IIO_PSY_PROP_TYPEC_POWER_ROLE,
+	IIO_PSY_PROP_PD_USB_SUSPEND_SUPPORTED,
+	IIO_PSY_PROP_TYPEC_SRC_RP,
+	IIO_PSY_PROP_PD_IN_HARD_RESET,
+	IIO_PSY_PROP_PD_CURRENT_MAX,
+	IIO_PSY_PROP_PR_SWAP,
+	IIO_PSY_PROP_PD_VOLTAGE_MIN,
+	IIO_PSY_PROP_PD_VOLTAGE_MAX,
+	IIO_PSY_PROP_REAL_TYPE,
+	IIO_PSY_PROP_TYPEC_MODE,
+	IIO_PSY_PROP_PE_START,
 	POWER_SUPPLY_IIO_PROP_MAX,
 };
 
@@ -566,7 +566,7 @@ enum plug_orientation usbpd_get_plug_orientation(struct usbpd *pd)
 	union power_supply_propval val;
 
 	ret = usbpd_get_psy_iio_property(pd,
-		POWER_SUPPLY_PROP_TYPEC_CC_ORIENTATION, &val);
+		IIO_PSY_PROP_TYPEC_CC_ORIENTATION, &val);
 	if (ret)
 		return ORIENTATION_NONE;
 
@@ -580,7 +580,7 @@ static unsigned int get_connector_type(struct usbpd *pd)
 	union power_supply_propval val;
 
 	ret = usbpd_get_psy_iio_property(pd,
-		POWER_SUPPLY_PROP_CONNECTOR_TYPE, &val);
+		IIO_PSY_PROP_CONNECTOR_TYPE, &val);
 	if (ret) {
 		dev_err(&pd->dev, "Unable to read CONNECTOR TYPE: %d\n", ret);
 		return ret;
@@ -728,7 +728,7 @@ static int set_power_role(struct usbpd *pd, enum power_role pr)
 	}
 
 	return usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_TYPEC_POWER_ROLE, &val);
+			IIO_PSY_PROP_TYPEC_POWER_ROLE, &val);
 }
 
 static struct usbpd_svid_handler *find_svid_handler(struct usbpd *pd, u16 svid)
@@ -932,7 +932,7 @@ static int pd_eval_src_caps(struct usbpd *pd)
 
 	val.intval = PD_SRC_PDO_FIXED_USB_SUSP(first_pdo);
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_USB_SUSPEND_SUPPORTED, &val);
+			IIO_PSY_PROP_PD_USB_SUSPEND_SUPPORTED, &val);
 
 	/* Check for PPS APDOs */
 	if (pd->spec_rev == USBPD_REV_30) {
@@ -950,7 +950,7 @@ static int pd_eval_src_caps(struct usbpd *pd)
 			QTI_POWER_SUPPLY_PD_PPS_ACTIVE :
 			QTI_POWER_SUPPLY_PD_ACTIVE;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_ACTIVE, &val);
+			IIO_PSY_PROP_PD_ACTIVE, &val);
 
 	/* First time connecting to a PD source and it supports USB data */
 	if (pd->peer_usb_comm && pd->current_dr == DR_UFP && !pd->pd_connected)
@@ -972,7 +972,7 @@ static void pd_send_hard_reset(struct usbpd *pd)
 	pd->pdphy_ops->signal(HARD_RESET_SIG);
 	pd->in_pr_swap = false;
 	pd->pd_connected = false;
-	usbpd_set_psy_iio_property(pd, POWER_SUPPLY_PROP_PR_SWAP, &val);
+	usbpd_set_psy_iio_property(pd, IIO_PSY_PROP_PR_SWAP, &val);
 }
 
 static void kick_sm(struct usbpd *pd, int ms)
@@ -1003,7 +1003,7 @@ static void phy_sig_received(struct usbpd *pd, enum pd_sig_type sig)
 	usbpd_err(&pd->dev, "hard reset received\n");
 
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_IN_HARD_RESET, &val);
+			IIO_PSY_PROP_PD_IN_HARD_RESET, &val);
 
 	kick_sm(pd, 0);
 }
@@ -1321,7 +1321,7 @@ static bool in_src_ams(struct usbpd *pd)
 		return true;
 
 	usbpd_get_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_TYPEC_SRC_RP, &val);
+			IIO_PSY_PROP_TYPEC_SRC_RP, &val);
 
 	return val.intval == 1;
 }
@@ -1337,7 +1337,7 @@ static void start_src_ams(struct usbpd *pd, bool ams)
 
 	val.intval = ams ? 1 : 2; /* SinkTxNG / SinkTxOK */
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_TYPEC_SRC_RP, &val);
+			IIO_PSY_PROP_TYPEC_SRC_RP, &val);
 
 	if (ams)
 		kick_sm(pd, SINK_TX_TIME);
@@ -2092,7 +2092,7 @@ static void handle_state_unknown(struct usbpd *pd, struct rx_msg *rx_msg)
 
 	val.intval = 0;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_IN_HARD_RESET, &val);
+			IIO_PSY_PROP_PD_IN_HARD_RESET, &val);
 
 	if (pd->current_pr == PR_SINK) {
 		usbpd_set_state(pd, PE_SNK_STARTUP);
@@ -2211,12 +2211,12 @@ static void enter_state_src_startup(struct usbpd *pd)
 
 	val.intval = 1; /* Rp-1.5A; SinkTxNG for PD 3.0 */
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_TYPEC_SRC_RP, &val);
+			IIO_PSY_PROP_TYPEC_SRC_RP, &val);
 
 	/* Set CC back to DRP toggle for the next disconnect */
 	val.intval = QTI_POWER_SUPPLY_TYPEC_PR_DUAL;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_TYPEC_POWER_ROLE, &val);
+			IIO_PSY_PROP_TYPEC_POWER_ROLE, &val);
 
 	if (usbpd_startup_common(pd, &phy_params))
 		return;
@@ -2225,7 +2225,7 @@ static void enter_state_src_startup(struct usbpd *pd)
 		pd->in_pr_swap = false;
 		val.intval = 0;
 		usbpd_set_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_PR_SWAP, &val);
+				IIO_PSY_PROP_PR_SWAP, &val);
 	}
 
 	if (pd->vconn_enabled) {
@@ -2317,7 +2317,7 @@ static void handle_state_src_send_capabilities(struct usbpd *pd,
 
 			val.intval = QTI_POWER_SUPPLY_PD_INACTIVE;
 			usbpd_set_psy_iio_property(pd,
-					POWER_SUPPLY_PROP_PD_ACTIVE, &val);
+					IIO_PSY_PROP_PD_ACTIVE, &val);
 			return;
 		}
 
@@ -2336,7 +2336,7 @@ static void handle_state_src_send_capabilities(struct usbpd *pd,
 
 	val.intval = QTI_POWER_SUPPLY_PD_ACTIVE;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_ACTIVE, &val);
+			IIO_PSY_PROP_PD_ACTIVE, &val);
 }
 
 static void handle_state_src_send_capabilities_wait(struct usbpd *pd,
@@ -2544,18 +2544,18 @@ static void enter_state_hard_reset(struct usbpd *pd)
 
 	val.intval = 1;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_IN_HARD_RESET, &val);
+			IIO_PSY_PROP_PD_IN_HARD_RESET, &val);
 
 	if (pd->current_pr == PR_SINK) {
 		if (pd->requested_current) {
 			val.intval = pd->requested_current = 0;
 			usbpd_set_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_PD_CURRENT_MAX, &val);
+				IIO_PSY_PROP_PD_CURRENT_MAX, &val);
 		}
 
 		val.intval = pd->requested_voltage = 5000000;
 		usbpd_set_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_PD_VOLTAGE_MIN, &val);
+				IIO_PSY_PROP_PD_VOLTAGE_MIN, &val);
 	}
 
 	pd_send_hard_reset(pd);
@@ -2630,7 +2630,7 @@ static void enter_state_snk_startup(struct usbpd *pd)
 		pd->current_dr = DR_UFP;
 
 		ret = usbpd_get_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_REAL_TYPE, &val);
+				IIO_PSY_PROP_REAL_TYPE, &val);
 		if (!ret) {
 			usbpd_dbg(&pd->dev, "type:%d\n", val.intval);
 			if (val.intval == POWER_SUPPLY_TYPE_USB ||
@@ -2657,7 +2657,7 @@ static void enter_state_snk_startup(struct usbpd *pd)
 	pd->current_voltage = pd->requested_voltage = 5000000;
 	val.intval = pd->requested_voltage; /* set max range to 5V */
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_VOLTAGE_MAX, &val);
+			IIO_PSY_PROP_PD_VOLTAGE_MAX, &val);
 
 	if (!pd->vbus_present) {
 		pd->current_state = PE_SNK_DISCOVERY;
@@ -2719,12 +2719,12 @@ static void handle_state_snk_wait_for_capabilities(struct usbpd *pd,
 	pd->in_pr_swap = false;
 	val.intval = 0;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PR_SWAP, &val);
+			IIO_PSY_PROP_PR_SWAP, &val);
 
 	if (IS_DATA(rx_msg, MSG_SOURCE_CAPABILITIES)) {
 		val.intval = 0;
 		usbpd_set_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_PD_IN_HARD_RESET, &val);
+				IIO_PSY_PROP_PD_IN_HARD_RESET, &val);
 
 		/* save the PDOs so userspace can further evaluate */
 		memset(&pd->received_pdos, 0,
@@ -2742,11 +2742,11 @@ static void handle_state_snk_wait_for_capabilities(struct usbpd *pd,
 
 		val.intval = 0;
 		usbpd_set_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_PD_IN_HARD_RESET, &val);
+				IIO_PSY_PROP_PD_IN_HARD_RESET, &val);
 
 		val.intval = QTI_POWER_SUPPLY_PD_INACTIVE;
 		usbpd_set_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_PD_ACTIVE, &val);
+				IIO_PSY_PROP_PD_ACTIVE, &val);
 	}
 }
 
@@ -2801,8 +2801,8 @@ static void handle_state_snk_select_capability(struct usbpd *pd,
 		val.intval = pd->requested_voltage;
 		usbpd_set_psy_iio_property(pd,
 			pd->requested_voltage >= pd->current_voltage ?
-				POWER_SUPPLY_PROP_PD_VOLTAGE_MAX :
-				POWER_SUPPLY_PROP_PD_VOLTAGE_MIN,
+				IIO_PSY_PROP_PD_VOLTAGE_MAX :
+				IIO_PSY_PROP_PD_VOLTAGE_MIN,
 				&val);
 
 		/*
@@ -2816,17 +2816,17 @@ static void handle_state_snk_select_capability(struct usbpd *pd,
 					pd->current_voltage) / 1000;
 			val.intval = (2500000 / mv) * 1000;
 			usbpd_set_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_PD_CURRENT_MAX, &val);
+				IIO_PSY_PROP_PD_CURRENT_MAX, &val);
 		} else {
 			/* decreasing current? */
 			ret = usbpd_get_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_PD_CURRENT_MAX, &val);
+				IIO_PSY_PROP_PD_CURRENT_MAX, &val);
 			if (!ret &&
 				pd->requested_current < val.intval) {
 				val.intval =
 					pd->requested_current * 1000;
 				usbpd_set_psy_iio_property(pd,
-					POWER_SUPPLY_PROP_PD_CURRENT_MAX,
+					IIO_PSY_PROP_PD_CURRENT_MAX,
 					&val);
 			}
 		}
@@ -2863,14 +2863,14 @@ static void handle_state_snk_transition_sink(struct usbpd *pd,
 		val.intval = pd->requested_voltage;
 		usbpd_set_psy_iio_property(pd,
 			pd->requested_voltage >= pd->current_voltage ?
-				POWER_SUPPLY_PROP_PD_VOLTAGE_MIN :
-				POWER_SUPPLY_PROP_PD_VOLTAGE_MAX, &val);
+				IIO_PSY_PROP_PD_VOLTAGE_MIN :
+				IIO_PSY_PROP_PD_VOLTAGE_MAX, &val);
 		pd->current_voltage = pd->requested_voltage;
 
 		/* resume charging */
 		val.intval = pd->requested_current * 1000; /* mA->uA */
 		usbpd_set_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_PD_CURRENT_MAX, &val);
+				IIO_PSY_PROP_PD_CURRENT_MAX, &val);
 
 		usbpd_set_state(pd, PE_SNK_READY);
 	} else {
@@ -3220,14 +3220,14 @@ static void enter_state_prs_snk_src_transition_to_off(struct usbpd *pd)
 
 	val.intval = pd->in_pr_swap = true;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PR_SWAP, &val);
+			IIO_PSY_PROP_PR_SWAP, &val);
 
 	/* lock in current mode */
 	set_power_role(pd, pd->current_pr);
 
 	val.intval = pd->requested_current = 0; /* suspend charging */
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_CURRENT_MAX, &val);
+			IIO_PSY_PROP_PD_CURRENT_MAX, &val);
 
 	pd->in_explicit_contract = false;
 
@@ -3290,7 +3290,7 @@ static void enter_state_prs_src_snk_transition_to_off(struct usbpd *pd)
 
 	val.intval = pd->in_pr_swap = true;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PR_SWAP, &val);
+			IIO_PSY_PROP_PR_SWAP, &val);
 	pd->in_explicit_contract = false;
 
 	/* lock in current mode */
@@ -3492,13 +3492,13 @@ static void handle_disconnect(struct usbpd *pd)
 	rx_msg_cleanup(pd);
 
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_IN_HARD_RESET, &val);
+			IIO_PSY_PROP_PD_IN_HARD_RESET, &val);
 
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_USB_SUSPEND_SUPPORTED, &val);
+			IIO_PSY_PROP_PD_USB_SUSPEND_SUPPORTED, &val);
 
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_ACTIVE, &val);
+			IIO_PSY_PROP_PD_ACTIVE, &val);
 
 	if (pd->vbus_enabled) {
 		regulator_disable(pd->vbus);
@@ -3520,7 +3520,7 @@ static void handle_disconnect(struct usbpd *pd)
 
 	val.intval = 0;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PR_SWAP, &val);
+			IIO_PSY_PROP_PR_SWAP, &val);
 
 	/* set due to dual_role class "mode" change */
 	if (pd->forced_pr != QTI_POWER_SUPPLY_TYPEC_PR_NONE)
@@ -3530,7 +3530,7 @@ static void handle_disconnect(struct usbpd *pd)
 		val.intval = QTI_POWER_SUPPLY_TYPEC_PR_DUAL;
 
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_TYPEC_POWER_ROLE, &val);
+			IIO_PSY_PROP_TYPEC_POWER_ROLE, &val);
 	pd->forced_pr = QTI_POWER_SUPPLY_TYPEC_PR_NONE;
 
 	pd->current_state = PE_UNKNOWN;
@@ -3553,18 +3553,18 @@ static void handle_hard_reset(struct usbpd *pd)
 	if (pd->requested_current) {
 		val.intval = pd->requested_current = 0;
 		usbpd_set_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_PD_CURRENT_MAX, &val);
+				IIO_PSY_PROP_PD_CURRENT_MAX, &val);
 	}
 
 	pd->requested_voltage = 5000000;
 	val.intval = pd->requested_voltage;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PD_VOLTAGE_MIN, &val);
+			IIO_PSY_PROP_PD_VOLTAGE_MIN, &val);
 
 	pd->in_pr_swap = false;
 	val.intval = 0;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PR_SWAP, &val);
+			IIO_PSY_PROP_PR_SWAP, &val);
 
 	pd->in_explicit_contract = false;
 	pd->selected_pdo = pd->requested_pdo = 0;
@@ -3748,7 +3748,7 @@ static void psy_changed_notifier_work(struct work_struct *w)
 	int ret;
 
 	ret = usbpd_get_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_TYPEC_MODE, &val);
+			IIO_PSY_PROP_TYPEC_MODE, &val);
 	if (ret) {
 		usbpd_err(&pd->dev, "Unable to read USB TYPEC_MODE: %d\n", ret);
 		return;
@@ -3757,7 +3757,7 @@ static void psy_changed_notifier_work(struct work_struct *w)
 	typec_mode = val.intval;
 
 	ret = usbpd_get_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_PE_START, &val);
+			IIO_PSY_PROP_PE_START, &val);
 	if (ret) {
 		usbpd_err(&pd->dev, "Unable to read USB PROP_PE_START: %d\n",
 				ret);
@@ -3768,7 +3768,7 @@ static void psy_changed_notifier_work(struct work_struct *w)
 	if (!val.intval && !pd->pd_connected &&
 			typec_mode >= QTI_POWER_SUPPLY_TYPEC_SOURCE_DEFAULT) {
 		ret = usbpd_get_psy_iio_property(pd,
-				POWER_SUPPLY_PROP_REAL_TYPE, &val);
+				IIO_PSY_PROP_REAL_TYPE, &val);
 		if (ret) {
 			usbpd_err(&pd->dev, "Unable to read USB TYPE: %d\n",
 					ret);
@@ -4000,7 +4000,7 @@ reset_drp:
 	/* Setting it to DRP. HW can figure out new mode */
 	value.intval = QTI_POWER_SUPPLY_TYPEC_PR_DUAL;
 	usbpd_set_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_TYPEC_POWER_ROLE, &value);
+			IIO_PSY_PROP_TYPEC_POWER_ROLE, &value);
 
 	return -ETIMEDOUT;
 }
