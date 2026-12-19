@@ -4571,12 +4571,25 @@ static void smblib_handle_apsd_done(struct smb_charger *chg, bool rising)
 {
 /* david.liu@bsp, 20171023 Battery & Charging porting */
 	int temp_region = 0, current_limit_ua = 0;
+	int rc;
 	const struct apsd_result *apsd_result;
 
 	if (!rising)
 		return;
 
 	apsd_result = smblib_update_usb_type(chg);
+
+	/*
+	 * A previous SDP detection (or re-run APSD starting from SDP) leaves
+	 * USB_PSY_VOTER at 525mA.  CDP/DCP/OCP and HVDCP results must not stay
+	 * clamped to that stale SDP vote or the effective ICL remains 525mA.
+	 */
+	if (apsd_result->bit != SDP_CHARGER_BIT) {
+		rc = vote(chg->usb_icl_votable, USB_PSY_VOTER, false, 0);
+		if (rc < 0)
+			smblib_err(chg, "Couldn't clear USB_PSY ICL vote rc=%d\n",
+				   rc);
+	}
 
 	if (!chg->typec_legacy_valid)
 		smblib_force_legacy_icl(chg, apsd_result->val);
