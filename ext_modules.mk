@@ -12,8 +12,10 @@ SDM845_GPU ?= legacy
 
 VENDOR_ROOT := $(ROOT_DIR)/vendor/qcom/opensource
 PLAT_SRC    := $(VENDOR_ROOT)/platform-drivers
+WALT_SRC    := $(VENDOR_ROOT)/sched-walt
 STAGE_ROOT  := $(O)/ext-stage
 PLAT_OUT    := $(STAGE_ROOT)/platform-drivers
+WALT_OUT    := $(STAGE_ROOT)/sched-walt
 PLAT_SYMVERS := $(PLAT_OUT)/Module.symvers
 PLAT_AUTOCONF := $(PLAT_OUT)/platform_autoconf.h
 
@@ -34,6 +36,7 @@ VENDOR_KCFLAGS := \
 	-D__ANDROID_COMMON_KERNEL__ \
 	-I$(PLAT_SRC)/include \
 	-I$(PLAT_SRC)/include/uapi \
+	-I$(WALT_SRC)/include \
 	-include $(PLAT_AUTOCONF)
 
 VENDOR_BASE_ARGS := \
@@ -42,15 +45,25 @@ VENDOR_BASE_ARGS := \
 	KERNEL_ROOT=$(PLAT_SRC) \
 	KCFLAGS="$(VENDOR_KCFLAGS)"
 
-.PHONY: all platform display camera securemsm gpu video wlan_platform qcacld
+.PHONY: all platform walt display camera securemsm gpu video wlan_platform qcacld
 
-all: platform display camera securemsm gpu video wlan_platform qcacld
+all: platform walt display camera securemsm gpu video wlan_platform qcacld
 
 platform:
 	@rm -rf $(PLAT_OUT) && mkdir -p $(STAGE_ROOT)
 	@cp -a $(PLAT_SRC) $(PLAT_OUT)
-	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(PLAT_OUT) KCFLAGS="-D__ANDROID_COMMON_KERNEL__" modules
+	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(PLAT_OUT) KCFLAGS="-D__ANDROID_COMMON_KERNEL__ -I$(WALT_SRC)/include" modules
 	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(PLAT_OUT) $(INSTALL_FLAGS) INSTALL_MOD_DIR=extra/platform-drivers modules_install
+
+walt: platform
+	@rm -rf $(WALT_OUT) && mkdir -p $(STAGE_ROOT)
+	@cp -a $(WALT_SRC) $(WALT_OUT)
+	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(WALT_OUT) \
+		$(VENDOR_BASE_ARGS) \
+		KBUILD_EXTRA_SYMBOLS="$(PLAT_SYMVERS)" \
+		modules
+	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(WALT_OUT) $(INSTALL_FLAGS) \
+		INSTALL_MOD_DIR=extra/sched-walt modules_install
 
 display: platform
 	@rm -rf $(STAGE_ROOT)/display-drivers && mkdir -p $(STAGE_ROOT)
