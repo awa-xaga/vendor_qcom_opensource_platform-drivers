@@ -953,8 +953,15 @@ int ipa_endpoint_skb_tx(struct ipa_endpoint *endpoint, struct sk_buff *skb)
 
 	/* Make sure source endpoint's TLV FIFO has enough entries to
 	 * hold the linear portion of the skb and all its fragments.
-	 * If not, see if we can linearize it before giving up.
+	 * A frag_list can contain an arbitrary number of segments, so
+	 * linearize it before allocating the transaction.  If the
+	 * fragment count exceeds the TLV FIFO, try to linearize too.
 	 */
+	if (skb_has_frag_list(skb)) {
+		if (skb_linearize(skb))
+			return -E2BIG;
+	}
+
 	nr_frags = skb_shinfo(skb)->nr_frags;
 	if (1 + nr_frags > endpoint->trans_tre_max) {
 		if (skb_linearize(skb))

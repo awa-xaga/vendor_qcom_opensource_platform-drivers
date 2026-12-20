@@ -454,14 +454,14 @@ int gsi_trans_page_add(struct gsi_trans *trans, struct page *page, u32 size,
 	return 0;
 }
 
-/* Add an SKB transfer to a transaction.  No other TREs will be used. */
+/* Add an SKB transfer to a transaction, using one TRE per segment. */
 int gsi_trans_skb_add(struct gsi_trans *trans, struct sk_buff *skb)
 {
 	struct scatterlist *sg = &trans->sgl[0];
 	u32 used;
 	int ret;
 
-	if (WARN_ON(trans->tre_count != 1))
+	if (WARN_ON(!trans->tre_count))
 		return -EINVAL;
 	if (WARN_ON(trans->used))
 		return -EINVAL;
@@ -476,7 +476,7 @@ int gsi_trans_skb_add(struct gsi_trans *trans, struct sk_buff *skb)
 	if (!ret)
 		return -ENOMEM;
 
-	trans->used += used;	/* Transaction now owns the (DMA mapped) skb */
+	trans->used += ret;	/* Transaction now owns the (DMA mapped) skb */
 
 	return 0;
 }
