@@ -7972,8 +7972,13 @@ void op_pm8998_regmap_register(struct qpnp_pon *pon)
 }
 
 
+/* Provided by the in-tree DWC3 gadget driver. */
+void dwc3_register_enumeration_notifier(int (*notify)(int));
+
 static int notify_usb_enumeration_function(int status)
 {
+	if (!g_chg)
+		return status;
 	pr_info("status=%d\n", status);
 	g_chg->usb_enum_status = status;
 
@@ -7987,8 +7992,9 @@ static struct notify_usb_enumeration_status usb_enumeration  = {
 void regsister_notify_usb_enumeration_status(
 	struct notify_usb_enumeration_status *status)
 {
-	/* Keep the 4.19 registration API for the fastchg stack; the 5.15
-	 * dwc3 gadget core has no matching enumeration hook. */
+	if (status && status->notify_usb_enumeration)
+		dwc3_register_enumeration_notifier(
+			status->notify_usb_enumeration);
 }
 
 int smblib_get_prop_pr_swap_in_progress(struct smb_charger *chg,
