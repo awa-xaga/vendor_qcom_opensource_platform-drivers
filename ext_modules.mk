@@ -13,9 +13,11 @@ SDM845_GPU ?= legacy
 VENDOR_ROOT := $(ROOT_DIR)/vendor/qcom/opensource
 PLAT_SRC    := $(VENDOR_ROOT)/platform-drivers
 WALT_SRC    := $(VENDOR_ROOT)/sched-walt
+AUDIO_SRC   := $(VENDOR_ROOT)/audio-kernel-legacy
 STAGE_ROOT  := $(O)/ext-stage
 PLAT_OUT    := $(STAGE_ROOT)/platform-drivers
 WALT_OUT    := $(STAGE_ROOT)/sched-walt
+AUDIO_OUT   := $(STAGE_ROOT)/audio-kernel-legacy
 PLAT_SYMVERS := $(PLAT_OUT)/Module.symvers
 PLAT_AUTOCONF := $(PLAT_OUT)/platform_autoconf.h
 
@@ -45,15 +47,28 @@ VENDOR_BASE_ARGS := \
 	KERNEL_ROOT=$(PLAT_SRC) \
 	KCFLAGS="$(VENDOR_KCFLAGS)"
 
-.PHONY: all platform walt display camera securemsm gpu video wlan_platform qcacld
+.PHONY: all platform walt audio_legacy display camera securemsm gpu video wlan_platform qcacld
 
-all: platform walt display camera securemsm gpu video wlan_platform qcacld
+all: platform walt audio_legacy display camera securemsm gpu video wlan_platform qcacld
 
 platform:
 	@rm -rf $(PLAT_OUT) && mkdir -p $(STAGE_ROOT)
 	@cp -a $(PLAT_SRC) $(PLAT_OUT)
 	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(PLAT_OUT) KCFLAGS="-D__ANDROID_COMMON_KERNEL__ -I$(WALT_SRC)/include" modules
 	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(PLAT_OUT) $(INSTALL_FLAGS) INSTALL_MOD_DIR=extra/platform-drivers modules_install
+
+audio_legacy: platform
+	@rm -rf $(AUDIO_OUT) && mkdir -p $(STAGE_ROOT)
+	@cp -a $(AUDIO_SRC) $(AUDIO_OUT)
+	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(AUDIO_OUT) \
+		CONFIG_ARCH_SDM845=y \
+		KERNEL_SRC=$(KERNEL_SRC) \
+		KERNEL_ROOT=$(PLAT_SRC) \
+		PLATFORM_DRIVERS_ROOT=$(PLAT_OUT) \
+		KBUILD_EXTRA_SYMBOLS="$(PLAT_SYMVERS)" \
+		modules
+	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(AUDIO_OUT) $(INSTALL_FLAGS) \
+		INSTALL_MOD_DIR=extra/audio-kernel-legacy modules_install
 
 walt: platform
 	@rm -rf $(WALT_OUT) && mkdir -p $(STAGE_ROOT)
