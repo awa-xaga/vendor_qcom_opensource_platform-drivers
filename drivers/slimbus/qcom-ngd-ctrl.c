@@ -5,6 +5,7 @@
 
 #include <linux/irq.h>
 #include <linux/kernel.h>
+#include <linux/device/bus.h>
 #include <linux/init.h>
 #include <linux/slab.h>
 #include <linux/interrupt.h>
@@ -1840,6 +1841,8 @@ static void qcom_slim_ngd_up_worker(struct work_struct *work)
 	mutex_lock(&ctrl->ssr_lock);
 	qcom_slim_ngd_enable(ctrl, true);
 	mutex_unlock(&ctrl->ssr_lock);
+	if (bus_rescan_devices(&slimbus_bus))
+		SLIM_INFO(ctrl, "SLIM SLIMbus rescan incomplete\n");
 }
 
 static int qcom_slim_ngd_ssr_pdr_notify(struct qcom_slim_ngd_ctrl *ctrl,
