@@ -3,8 +3,9 @@
  * Legacy SDM845 ION userspace ABI on top of DMA-BUF heaps.
  *
  * The fd-based ALLOC and HEAP_QUERY have the same layout for both ABIs.
- * Stock QSEECOM also uses the older handle-based ALLOC, MAP and FREE for
- * its two reserved heaps. Only the old allocation layout differs on ILP32.
+ * Legacy QSEECOM and the 32-bit audio calibration loader also use the older
+ * handle-based ALLOC, SHARE and FREE ioctls. Only the old allocation layout
+ * differs on ILP32.
  *
  * This driver is a compatibility front-end, not an allocator: every
  * allocation is a real DMA-BUF heap allocation and the returned fd is the
@@ -115,6 +116,7 @@ struct ion_fd_data {
 #define ION_IOC_ALLOC_OLD32	_IOWR(ION_IOC_MAGIC, 0, struct ion_old_allocation_data32)
 #define ION_IOC_FREE		_IOWR(ION_IOC_MAGIC, 1, __s32)
 #define ION_IOC_MAP		_IOWR(ION_IOC_MAGIC, 2, struct ion_fd_data)
+#define ION_IOC_SHARE		_IOWR(ION_IOC_MAGIC, 4, struct ion_fd_data)
 #define ION_IOC_HEAP_QUERY	_IOWR(ION_IOC_MAGIC, 8, struct ion_heap_query)
 
 #define ION_QSEECOM_TA_HEAP_ID	19
@@ -310,10 +312,7 @@ static int ion_alloc_handle(struct ion_file *client, u64 len, u64 align,
 	struct dma_buf *buffer;
 	int id, ret = 0;
 
-	/* The stock QSEECOM client uses page alignment and uncached buffers. */
-	if (flags || (mask != BIT(ION_QSEECOM_TA_HEAP_ID) &&
-		      mask != BIT(ION_QSEECOM_HEAP_ID)))
-		return -EOPNOTSUPP;
+	/* Legacy clients use page alignment for their handle allocations. */
 	if (align > PAGE_SIZE || (align && !is_power_of_2(align)))
 		return -EINVAL;
 	buffer = ion_alloc_buffer(len, mask, flags);
@@ -459,6 +458,7 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	case ION_IOC_ALLOC_OLD:
 		return ion_alloc_old(client, argp);
 	case ION_IOC_MAP:
+	case ION_IOC_SHARE:
 		return ion_map(client, argp);
 	case ION_IOC_FREE:
 		return ion_free_handle(client, argp);
