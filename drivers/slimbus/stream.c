@@ -147,11 +147,17 @@ static int slim_get_prate_code(int rate)
 	int ratem, ratefam, pr, exp = 0;
 	bool done = false, exact = true;
 
+	if (rate <= 0)
+		return -EINVAL;
+
 	ratem = ((rate == SLIM_FREQ_441) || (rate == SLIM_FREQ_882)) ?
 			(rate/SLIM_BASE_FREQ_11) : (rate/SLIM_BASE_FREQ_4);
 
 	ratefam = ((rate == SLIM_FREQ_441) || (rate == SLIM_FREQ_882)) ?
 			2 : 1;
+
+	if (!ratem)
+		return -EINVAL;
 
 	while (!done) {
 		while ((ratem & 0x1) != 0x1) {
@@ -204,7 +210,7 @@ int slim_stream_prepare(struct slim_stream_runtime *rt,
 {
 	struct slim_controller *ctrl;
 	struct slim_port *port;
-	int num_ports, i, port_id;
+	int num_ports, i, port_id, prate;
 
 	if (!rt || !cfg) {
 		pr_err("%s: Stream or cfg is NULL, Check from client side\n", __func__);
@@ -216,6 +222,10 @@ int slim_stream_prepare(struct slim_stream_runtime *rt,
 		dev_err(&rt->dev->dev, "Stream already Prepared\n");
 		return -EINVAL;
 	}
+
+	prate = slim_get_prate_code(cfg->rate);
+	if (prate < 0)
+		return prate;
 
 	num_ports = hweight32(cfg->port_mask);
 	rt->ports = kcalloc(num_ports, sizeof(*port), GFP_KERNEL);
@@ -247,7 +257,7 @@ int slim_stream_prepare(struct slim_stream_runtime *rt,
 		port = &rt->ports[i];
 		port->state = SLIM_PORT_DISCONNECTED;
 		port->id = port_id;
-		port->ch.prrate = slim_get_prate_code(cfg->rate);
+		port->ch.prrate = prate;
 		port->ch.id = cfg->chs[i];
 		port->ch.data_fmt = SLIM_CH_DATA_FMT_NOT_DEFINED;
 		port->ch.aux_fmt = SLIM_CH_AUX_FMT_NOT_APPLICABLE;
