@@ -1029,6 +1029,11 @@ static int smb2_batt_get_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_OP_DISABLE_CHARGE:
 		val->intval = chg->chg_disabled;
 		break;
+	case POWER_SUPPLY_PROP_CHECK_USB_UNPLUG:
+	case POWER_SUPPLY_PROP_SWITCH_DASH:
+	case POWER_SUPPLY_PROP_NOTIFY_CHARGER_SET_PARAMETER:
+		val->intval = 0;
+		break;
 	case POWER_SUPPLY_PROP_CHARGE_NOW:
 		rc = smblib_get_prop_usb_voltage_now(chg, val);
 		break;
