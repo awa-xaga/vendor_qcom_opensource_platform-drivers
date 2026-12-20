@@ -2236,6 +2236,7 @@ static int qcom_slim_ngd_remove(struct platform_device *pdev)
 
 	pm_runtime_disable(&pdev->dev);
 	pdr_handle_release(ctrl->pdr);
+	cancel_work_sync(&ctrl->ngd_up_work);
 	qcom_unregister_ssr_notifier(ctrl->notifier, &ctrl->nb);
 	slim_unregister_controller(&ctrl->ctrl);
 	qcom_slim_ngd_exit_dma(ctrl);
