@@ -407,6 +407,7 @@ static struct fastrpc_channel_ctx gcinfo[NUM_CHANNELS] = {
 	{
 		.name = "sdsprpc-smd",
 		.subsys = "dsps",
+		.vmid = VMID_SSC_Q6,
 		.spd = {
 			{
 				.servloc_name =
