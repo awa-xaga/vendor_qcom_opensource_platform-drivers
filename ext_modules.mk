@@ -95,18 +95,18 @@ display: platform
 		INSTALL_MOD_DIR=extra/display-drivers modules_install
 
 camera: platform
-	@rm -rf $(STAGE_ROOT)/camera-kernel && mkdir -p $(STAGE_ROOT)
-	@cp -a $(VENDOR_ROOT)/camera-kernel $(STAGE_ROOT)/camera-kernel
-	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(STAGE_ROOT)/camera-kernel \
+	@rm -rf $(STAGE_ROOT)/camera-kernel-legacy && mkdir -p $(STAGE_ROOT)
+	@cp -a $(VENDOR_ROOT)/camera-kernel-legacy $(STAGE_ROOT)/camera-kernel-legacy
+	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(STAGE_ROOT)/camera-kernel-legacy \
 		$(VENDOR_BASE_ARGS) \
 		KCFLAGS="$(VENDOR_KCFLAGS) -I$(KERNEL_SRC)" \
-		CAMERA_KERNEL_ROOT=$(STAGE_ROOT)/camera-kernel \
+		CAMERA_KERNEL_ROOT=$(STAGE_ROOT)/camera-kernel-legacy \
 		MODNAME=camera \
 		BOARD_PLATFORM=sdm845 \
 		KBUILD_EXTRA_SYMBOLS="$(PLAT_SYMVERS)" \
 		modules
-	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(STAGE_ROOT)/camera-kernel $(INSTALL_FLAGS) \
-		INSTALL_MOD_DIR=extra/camera-kernel modules_install
+	$(MAKE) $(COMMON_MAKE_FLAGS) M=$(STAGE_ROOT)/camera-kernel-legacy $(INSTALL_FLAGS) \
+		INSTALL_MOD_DIR=extra/camera-kernel-legacy modules_install
 
 securemsm: platform
 	@rm -rf $(STAGE_ROOT)/securemsm-kernel && mkdir -p $(STAGE_ROOT)
