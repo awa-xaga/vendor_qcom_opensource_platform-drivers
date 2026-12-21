@@ -183,16 +183,60 @@ static const struct ion_heap_desc *ion_heap_desc(u32 id)
 	return NULL;
 }
 
+/*
+ * The legacy ABI passes a heap mask whose set bits are v2 heap numbers.
+ * The 5.15 UAPI headers describe ABI v3 heap IDs as bit masks instead, so
+ * translate the few v3 bit positions back to the v2 heap descriptors.
+ * Unknown heap bits (such as the optional camera heap) are skipped so a
+ * multi-heap fallback mask can still allocate from its next candidate.
+ */
+static const struct ion_heap_desc *ion_alloc_heap_desc(u32 id,
+	struct ion_heap_desc *alias)
+{
+	const struct ion_heap_desc *desc;
+	u32 legacy_id;
+
+	switch (id) {
+	case 1:  /* ION_QSECOM_TA_HEAP_ID */
+		legacy_id = ION_QSEECOM_TA_HEAP_ID;
+		break;
+	case 4:  /* ION_ADSP_HEAP_ID */
+		legacy_id = 22;
+		break;
+	case 7:  /* ION_QSECOM_HEAP_ID */
+		legacy_id = ION_QSEECOM_HEAP_ID;
+		break;
+	case 11: /* ION_SECURE_DISPLAY_HEAP_ID */
+		legacy_id = 10;
+		break;
+	case 14: /* ION_SPSS_HEAP_ID */
+		legacy_id = 13;
+		break;
+	default:
+		return NULL;
+	}
+
+	desc = ion_heap_desc(legacy_id);
+	if (!desc)
+		return NULL;
+	*alias = *desc;
+	return alias;
+}
+
 static const char *ion_secure_heap_name(u32 flags)
 {
 	u32 cp = flags & ION_FLAGS_CP_MASK;
 	unsigned int i;
 
-	if (!cp || !is_power_of_2(cp))
+	if (!cp)
 		return NULL;
 
+	/*
+	 * Match the 4.19 ION priority: the first content-protection flag in
+	 * this table selects the VMID when several flags are set.
+	 */
 	for (i = 0; i < ION_SECURE_HEAP_COUNT; i++)
-		if (ion_secure_heaps[i].flag == cp)
+		if (ion_secure_heaps[i].flag & cp)
 			return ion_secure_heaps[i].name;
 	return NULL;
 }
@@ -234,18 +278,14 @@ static bool ion_heap_present(const struct ion_heap_desc *desc)
 	       ion_heap_available(desc->dma_heap_uncached);
 }
 
-static struct dma_buf *ion_alloc_buffer(u64 len, u32 mask, u32 flags)
+static struct dma_buf *ion_alloc_from_heap(u64 len,
+	const struct ion_heap_desc *desc, u32 flags)
 {
-	const struct ion_heap_desc *desc;
 	struct dma_heap *heap;
 	struct dma_buf *buffer;
 	const char *name;
 
-	/* Reject ambiguous masks and lengths that would wrap during PAGE_ALIGN. */
-	if (!len || len > SIZE_MAX - (PAGE_SIZE - 1) || !is_power_of_2(mask))
-		return ERR_PTR(-EINVAL);
-	desc = ion_heap_desc(__ffs(mask));
-	if (!desc || !ion_flags_valid(flags, desc->secure))
+	if (!ion_flags_valid(flags, desc->secure))
 		return ERR_PTR(-EOPNOTSUPP);
 
 	/*
@@ -265,6 +305,35 @@ static struct dma_buf *ion_alloc_buffer(u64 len, u32 mask, u32 flags)
 		return ERR_PTR(-EOPNOTSUPP);
 	buffer = dma_heap_buffer_alloc(heap, len, O_RDWR | O_CLOEXEC, 0);
 	dma_heap_put(heap);
+	return buffer;
+}
+
+static struct dma_buf *ion_alloc_buffer(u64 len, u32 mask, u32 flags)
+{
+	struct ion_heap_desc alias;
+	const struct ion_heap_desc *desc;
+	struct dma_buf *buffer = ERR_PTR(-EOPNOTSUPP);
+	u32 remaining = mask;
+
+	/* Reject zero masks and lengths that would wrap during PAGE_ALIGN. */
+	if (!len || len > SIZE_MAX - (PAGE_SIZE - 1) || !mask)
+		return ERR_PTR(-EINVAL);
+
+	while (remaining) {
+		u32 bit = __ffs(remaining);
+
+		remaining &= remaining - 1;
+		desc = ion_heap_desc(bit);
+		if (!desc)
+			desc = ion_alloc_heap_desc(bit, &alias);
+		if (!desc)
+			continue;
+
+		buffer = ion_alloc_from_heap(len, desc, flags);
+		if (!IS_ERR(buffer))
+			return buffer;
+	}
+
 	return buffer;
 }
 
