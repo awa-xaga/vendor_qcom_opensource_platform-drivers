@@ -52,7 +52,7 @@ static struct clk_alpha_pll cam_cc_pll0 = {
 		.hw.init = &(struct clk_init_data){
 			.name = "cam_cc_pll0",
 			.parent_data = &(const struct clk_parent_data){
-				.fw_name = "bi_tcxo",
+				.fw_name = "bi_tcxo", .name = "bi_tcxo",
 			},
 			.num_parents = 1,
 			.ops = &clk_alpha_pll_fabia_ops,
@@ -103,7 +103,7 @@ static struct clk_alpha_pll cam_cc_pll1 = {
 		.hw.init = &(struct clk_init_data){
 			.name = "cam_cc_pll1",
 			.parent_data = &(const struct clk_parent_data){
-				.fw_name = "bi_tcxo",
+				.fw_name = "bi_tcxo", .name = "bi_tcxo",
 			},
 			.num_parents = 1,
 			.ops = &clk_alpha_pll_fabia_ops,
@@ -146,7 +146,7 @@ static struct clk_alpha_pll cam_cc_pll2 = {
 		.hw.init = &(struct clk_init_data){
 			.name = "cam_cc_pll2",
 			.parent_data = &(const struct clk_parent_data){
-				.fw_name = "bi_tcxo",
+				.fw_name = "bi_tcxo", .name = "bi_tcxo",
 			},
 			.num_parents = 1,
 			.ops = &clk_alpha_pll_fabia_ops,
@@ -214,7 +214,7 @@ static struct clk_alpha_pll cam_cc_pll3 = {
 		.hw.init = &(struct clk_init_data){
 			.name = "cam_cc_pll3",
 			.parent_data = &(const struct clk_parent_data){
-				.fw_name = "bi_tcxo",
+				.fw_name = "bi_tcxo", .name = "bi_tcxo",
 			},
 			.num_parents = 1,
 			.ops = &clk_alpha_pll_fabia_ops,
@@ -257,7 +257,7 @@ static const struct parent_map cam_cc_parent_map_0[] = {
 };
 
 static const struct clk_parent_data cam_cc_parent_data_0[] = {
-	{ .fw_name = "bi_tcxo" },
+	{ .fw_name = "bi_tcxo", .name = "bi_tcxo" },
 	{ .hw = &cam_cc_pll2_out_even.clkr.hw },
 	{ .hw = &cam_cc_pll1_out_even.clkr.hw },
 	{ .hw = &cam_cc_pll3_out_even.clkr.hw },
@@ -274,7 +274,7 @@ static const struct parent_map cam_cc_parent_map_1[] = {
 };
 
 static const struct clk_parent_data cam_cc_parent_data_1[] = {
-	{ .fw_name = "bi_tcxo" },
+	{ .fw_name = "bi_tcxo", .name = "bi_tcxo" },
 	{ .hw = &cam_cc_pll2_out_even.clkr.hw },
 	{ .hw = &cam_cc_pll1_out_even.clkr.hw },
 	{ .hw = &cam_cc_pll2_out_odd.clkr.hw },
@@ -2134,6 +2134,21 @@ static int cam_cc_sdm845_probe(struct platform_device *pdev)
 	regmap = qcom_cc_map(pdev, &cam_cc_sdm845_desc);
 	if (IS_ERR(regmap))
 		return PTR_ERR(regmap);
+
+	if (of_property_read_bool(pdev->dev.of_node, "power-domain-names")) {
+		ret = sdm845_attach_vdd_domains(&pdev->dev,
+						&cam_cc_sdm845_desc);
+		if (ret)
+			return ret;
+	} else if (!of_find_property(pdev->dev.of_node, "vdd-cx-supply", NULL) &&
+		   !of_find_property(pdev->dev.of_node, "vdd-mx-supply", NULL)) {
+		/*
+		 * Neither power domains nor regulator supplies are described;
+		 * avoid failing on the dummy regulator during proxy voting.
+		 */
+		cam_cc_sdm845_desc.clk_regulators = NULL;
+		cam_cc_sdm845_desc.num_clk_regulators = 0;
+	}
 
 	if (sdm670)
 		cam_cc_sdm845_fixup_sdm670();
