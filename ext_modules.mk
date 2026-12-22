@@ -8,7 +8,7 @@ KERNEL_SRC ?= $(CURDIR)/common
 ROOT_DIR   ?= $(abspath $(KERNEL_SRC)/..)
 O          ?= $(ROOT_DIR)/out
 JOBS       ?= $(shell nproc)
-SDM845_GPU ?= legacy
+SDM845_GPU ?= native
 
 VENDOR_ROOT := $(ROOT_DIR)/vendor/qcom/opensource
 PLAT_SRC    := $(VENDOR_ROOT)/platform-drivers
