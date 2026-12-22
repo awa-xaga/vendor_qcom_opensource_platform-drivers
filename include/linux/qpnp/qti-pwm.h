@@ -26,6 +26,10 @@ enum pwm_output_type {
 int qpnp_lpg_pwm_get_output_types_supported(struct pwm_device *pwm);
 int qpnp_lpg_pwm_set_output_type(struct pwm_device *pwm,
 					enum pwm_output_type output_type);
+int qpnp_lpg_pwm_set_ramp(struct pwm_device *pwm, u32 start_idx,
+		const u32 *pattern, u32 num_entries, u32 step_ms,
+		u32 pause_lo_ms, u32 pause_hi_ms, u64 period_ns,
+		bool enable);
 #else
 static inline int
 qpnp_lpg_pwm_get_output_types_supported(struct pwm_device *pwm)
@@ -34,6 +38,13 @@ qpnp_lpg_pwm_get_output_types_supported(struct pwm_device *pwm)
 }
 static inline int qpnp_lpg_pwm_set_output_type(struct pwm_device *pwm,
 					enum pwm_output_type output_type)
+{
+	return -EINVAL;
+}
+static inline int qpnp_lpg_pwm_set_ramp(struct pwm_device *pwm, u32 start_idx,
+		const u32 *pattern, u32 num_entries, u32 step_ms,
+		u32 pause_lo_ms, u32 pause_hi_ms, u64 period_ns,
+		bool enable)
 {
 	return -EINVAL;
 }

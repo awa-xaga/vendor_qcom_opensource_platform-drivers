@@ -199,6 +199,8 @@ struct qpnp_lpg_channel {
 	struct qpnp_lpg_chip		*chip;
 	struct lpg_pwm_config		pwm_config;
 	struct lpg_ramp_config		ramp_config;
+	struct lpg_ramp_config		default_ramp_config;
+	u32				custom_pattern[LPG_LUT_COUNT_MAX];
 	enum pwm_output_type		output_type;
 	u32				lpg_idx;
 	u32				reg_base;
@@ -207,6 +209,7 @@ struct qpnp_lpg_channel {
 	u8				src_sel;
 	u8				subtype;
 	bool				lut_written;
+	bool				custom_ramp;
 	bool				enable_pfm;
 	u64				current_period_ns;
 	u64				current_duty_ns;
@@ -1329,6 +1332,16 @@ int qpnp_lpg_pwm_set_output_type(struct pwm_device *pwm,
 		return 0;
 	}
 
+	if (lpg->custom_ramp) {
+		lpg->ramp_config = lpg->default_ramp_config;
+		lpg->custom_ramp = false;
+		lpg->lut_written = false;
+		if (output_type == PWM_OUTPUT_MODULATED) {
+			lpg->output_type = PWM_OUTPUT_FIXED;
+			lpg->src_sel = PWM_VALUE;
+		}
+	}
+
 	if (output_type == lpg->output_type)
 		return 0;
 
@@ -1523,6 +1536,132 @@ static const struct pwm_ops qpnp_lpg_pwm_ops = {
 	.apply = qpnp_lpg_pwm_apply,
 	.owner = THIS_MODULE,
 };
+
+int qpnp_lpg_pwm_set_ramp(struct pwm_device *pwm, u32 start_idx,
+		const u32 *pattern, u32 num_entries, u32 step_ms,
+		u32 pause_lo_ms, u32 pause_hi_ms, u64 period_ns,
+		bool enable)
+{
+	struct qpnp_lpg_channel *lpg;
+	struct qpnp_lpg_chip *chip;
+	u32 i, pause_lo_count, pause_hi_count;
+	int rc;
+
+	if (!pwm)
+		return -ENODEV;
+
+	lpg = pwm_dev_to_qpnp_lpg(pwm->chip, pwm);
+	if (lpg == NULL) {
+		dev_err(pwm->chip->dev, "lpg not found\n");
+		return -ENODEV;
+	}
+	chip = lpg->chip;
+
+	if (!enable) {
+		if (pwm_is_enabled(pwm))
+			qpnp_lpg_pwm_disable(&chip->pwm_chip, pwm);
+		pwm->state.enabled = false;
+		if (lpg->custom_ramp) {
+			lpg->ramp_config = lpg->default_ramp_config;
+			lpg->custom_ramp = false;
+			lpg->lut_written = false;
+			lpg->src_sel = PWM_VALUE;
+			lpg->output_type = PWM_OUTPUT_FIXED;
+		}
+		return 0;
+	}
+
+	if (!chip->lut || chip->use_sdam)
+		return -EOPNOTSUPP;
+	if (!pattern || !num_entries)
+		return -EINVAL;
+	if (num_entries > LPG_LUT_COUNT_MAX ||
+			start_idx + num_entries > LPG_LUT_COUNT_MAX ||
+			num_entries > lpg->max_pattern_length)
+		return -EINVAL;
+	for (i = 0; i < num_entries; i++) {
+		if (pattern[i] > 100)
+			return -EINVAL;
+	}
+
+	if (period_ns == 0)
+		period_ns = 1000000;
+	if (step_ms == 0)
+		step_ms = 1;
+	if (step_ms > 511)
+		step_ms = 511;
+
+	pause_lo_count = pause_lo_ms ?
+		DIV_ROUND_UP(pause_lo_ms, step_ms) : 0;
+	if (pause_lo_count > 255)
+		pause_lo_count = 255;
+	pause_hi_count = pause_hi_ms ?
+		DIV_ROUND_UP(pause_hi_ms, step_ms) : 0;
+	if (pause_hi_count > 255)
+		pause_hi_count = 255;
+
+	if (pwm_is_enabled(pwm))
+		qpnp_lpg_pwm_disable(&chip->pwm_chip, pwm);
+	pwm->state.enabled = false;
+
+	lpg->ramp_config = lpg->default_ramp_config;
+	memcpy(lpg->custom_pattern, pattern,
+			num_entries * sizeof(*pattern));
+	lpg->ramp_config.pattern = lpg->custom_pattern;
+	lpg->ramp_config.pattern_length = num_entries;
+	lpg->ramp_config.lo_idx = (u8)start_idx;
+	lpg->ramp_config.hi_idx = (u8)(start_idx + num_entries - 1);
+	lpg->ramp_config.step_ms = (u16)step_ms;
+	lpg->ramp_config.pause_lo_count = (u8)pause_lo_count;
+	lpg->ramp_config.pause_hi_count = (u8)pause_hi_count;
+	lpg->ramp_config.ramp_dir_low_to_hi = true;
+	lpg->ramp_config.pattern_repeat = true;
+	lpg->ramp_config.toggle = true;
+	lpg->custom_ramp = true;
+	lpg->lut_written = false;
+	lpg->src_sel = PWM_VALUE;
+	lpg->output_type = PWM_OUTPUT_FIXED;
+
+	rc = qpnp_lpg_config(lpg, period_ns, period_ns);
+	if (rc)
+		goto restore;
+
+	rc = qpnp_lpg_set_lut_pattern(lpg, lpg->custom_pattern, num_entries);
+	if (rc)
+		goto restore;
+	lpg->lut_written = true;
+
+	rc = qpnp_lpg_set_ramp_config(lpg);
+	if (rc)
+		goto restore;
+
+	lpg->src_sel = LUT_PATTERN;
+	lpg->output_type = PWM_OUTPUT_MODULATED;
+
+	rc = qpnp_lpg_set_glitch_removal(lpg, true);
+	if (rc)
+		goto restore;
+
+	rc = qpnp_lpg_pwm_src_enable(lpg, true);
+	if (rc)
+		goto restore;
+
+	pwm->state.enabled = true;
+	pwm->state.period = period_ns;
+	pwm->state.duty_cycle = period_ns;
+
+	return 0;
+
+restore:
+	lpg->ramp_config = lpg->default_ramp_config;
+	lpg->custom_ramp = false;
+	lpg->lut_written = false;
+	lpg->src_sel = PWM_VALUE;
+	lpg->output_type = PWM_OUTPUT_FIXED;
+	pwm->state.enabled = false;
+	return rc;
+}
+EXPORT_SYMBOL(qpnp_lpg_pwm_set_ramp);
 
 static int qpnp_get_lpg_channels(struct qpnp_lpg_chip *chip, u32 *base)
 {
@@ -2037,6 +2176,7 @@ static int qpnp_lpg_probe(struct platform_device *pdev)
 
 	for (i = 0; i < chip->num_lpgs; i++) {
 		lpg = &chip->lpgs[i];
+		lpg->default_ramp_config = lpg->ramp_config;
 		lpg->output_type = PWM_OUTPUT_FIXED;
 		if (lpg->enable_pfm) {
 			rc = qpnp_lpg_write(lpg, REG_PWM_FM_MODE,
