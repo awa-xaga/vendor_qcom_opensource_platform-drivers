@@ -17,6 +17,8 @@
  */
 
 #include <linux/dma-buf.h>
+#include <linux/ion.h>
+#include <linux/msm_ion.h>
 #include <linux/dma-mapping.h>
 #include <linux/dma-heap.h>
 #include <linux/dma-map-ops.h>
@@ -55,6 +57,20 @@ static struct sg_table *dup_sg_table(struct sg_table *table)
 	}
 
 	return new_table;
+}
+
+static int qcom_sg_get_flags(struct dma_buf *dmabuf, unsigned long *flags)
+{
+	struct qcom_sg_buffer *buffer = dmabuf->priv;
+	unsigned long val = 0;
+
+	if (!buffer->uncached)
+		val |= ION_FLAG_CACHED;
+	if (buffer->secure)
+		val |= ION_FLAG_SECURE;
+
+	*flags = val;
+	return 0;
 }
 
 static int qcom_sg_attach(struct dma_buf *dmabuf,
@@ -537,6 +553,7 @@ struct mem_buf_dma_buf_ops qcom_sg_buf_ops = {
 	.dma_ops = {
 		.attach = NULL, /* Will be set by mem_buf_dma_buf_export */
 		.detach = qcom_sg_detach,
+		.get_flags = qcom_sg_get_flags,
 		.map_dma_buf = qcom_sg_map_dma_buf,
 		.unmap_dma_buf = qcom_sg_unmap_dma_buf,
 		.begin_cpu_access = qcom_sg_dma_buf_begin_cpu_access,

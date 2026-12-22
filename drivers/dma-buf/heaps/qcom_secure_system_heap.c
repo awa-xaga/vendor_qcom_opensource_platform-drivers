@@ -513,6 +513,7 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 	buffer->heap = heap;
 	buffer->len = len;
 	buffer->uncached = true;
+	buffer->secure = true;
 	buffer->free = system_heap_free;
 
 	while (size_remaining > 0) {
