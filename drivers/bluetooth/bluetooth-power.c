@@ -1068,12 +1068,14 @@ int bt_register_slimdev(struct device *dev)
 	bt_power_pdata->slim_dev = dev;
 	return 0;
 }
+EXPORT_SYMBOL_GPL(bt_register_slimdev);
 
 int get_chipset_version(void)
 {
 	BT_PWR_DBG("");
 	return soc_id;
 }
+EXPORT_SYMBOL_GPL(get_chipset_version);
 
 int bt_disable_asd(void)
 {

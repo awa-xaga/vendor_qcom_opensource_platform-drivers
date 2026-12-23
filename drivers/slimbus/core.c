@@ -75,11 +75,18 @@ static int slim_device_probe(struct device *dev)
 	if (!ret) {
 		slim_device_update_status(sbdev, SLIM_DEVICE_STATUS_UP);
 	} else {
-		dev_err(&sbdev->dev, "Failed to get logical address\n");
-		ret = -EPROBE_DEFER;
+		/*
+		 * Some slaves (e.g. WCN3990 BT/FM) only report present
+		 * when their audio usecase is active.  Keep the driver
+		 * bound and let clients that need the address request it
+		 * lazily instead of deferring and tearing down probe
+		 * resources.
+		 */
+		dev_dbg(&sbdev->dev,
+			"Logical address not available yet: %d\n", ret);
 	}
 
-	return ret;
+	return 0;
 }
 
 static void slim_device_remove(struct device *dev)
