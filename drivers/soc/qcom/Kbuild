@@ -41,5 +41,6 @@ obj-m += sensors_ssc.o
 obj-m += adsp_loader.o
 obj-m += subsys-pil-tz.o
 obj-m += project_info.o
+obj-m += lpm_suspend.o
 obj-m += system_pm.o
 ccflags-y += -I$(src)
