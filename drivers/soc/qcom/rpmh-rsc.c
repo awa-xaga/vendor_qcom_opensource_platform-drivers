@@ -725,7 +725,7 @@ int rpmh_rsc_write_pdc_data(struct rsc_drv *drv, const struct tcs_request *msg)
 {
 	int i;
 	void __iomem *addr = drv->base + RSC_PDC_DRV_DATA;
-	struct tcs_cmd *cmd;
+	const struct tcs_cmd *cmd;
 
 	if (!msg || !msg->cmds || msg->num_cmds != RSC_PDC_DATA_SIZE)
 		return -EINVAL;
@@ -734,17 +734,11 @@ int rpmh_rsc_write_pdc_data(struct rsc_drv *drv, const struct tcs_request *msg)
 		cmd = &msg->cmds[i];
 		/* Only data is write capable */
 		writel_relaxed(cmd->data, addr);
-		trace_rpmh_send_msg(drv, RSC_PDC_DRV_DATA, i, 0, cmd);
-		ipc_log_string(drv->ipc_log_ctx,
-			       "PDC write: n=%d addr=%#x data=%x",
-			       i, cmd->addr, cmd->data);
 		addr += RSC_PDC_DATA_OFFSET;
 	}
 
 	return 0;
 }
-
-
 
 /**
  * rpmh_rsc_ctrlr_is_busy() - Check if any of the AMCs are busy.
@@ -761,7 +755,7 @@ int rpmh_rsc_write_pdc_data(struct rsc_drv *drv, const struct tcs_request *msg)
  * * False		- AMCs are idle
  * * True		- AMCs are busy
  */
-static bool rpmh_rsc_ctrlr_is_busy(struct rsc_drv *drv)
+bool rpmh_rsc_ctrlr_is_busy(struct rsc_drv *drv)
 {
 	unsigned long set;
 	const struct tcs_group *tcs = &drv->tcs[ACTIVE_TCS];
@@ -975,6 +969,7 @@ static int rpmh_rsc_probe(struct platform_device *pdev)
 	if (IS_ERR(base))
 		return PTR_ERR(base);
 
+	drv->base = base;
 	ret = rpmh_probe_tcs_config(pdev, drv, base);
 	if (ret)
 		return ret;
