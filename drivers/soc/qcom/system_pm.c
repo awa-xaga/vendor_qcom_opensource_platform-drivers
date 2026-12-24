@@ -5,23 +5,15 @@
  */
 
 #include <linux/kernel.h>
+#include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
-#include <soc/qcom/rpmh.h>
+#include <platform/soc/qcom/rpmh.h>
 #include <clocksource/arm_arch_timer.h>
-#include <soc/qcom/lpm_levels.h>
-
-#include "rpmh_master_stat.h"
+#include <platform/soc/qcom/lpm_levels.h>
 
 #define PDC_TIME_VALID_SHIFT	31
 #define PDC_TIME_UPPER_MASK	0xFFFFFF
-
-#if defined(CONFIG_ARM_GIC_V3) && defined(CONFIG_ARCH_SDM845)
-#include <linux/irqchip/arm-gic-v3.h>
-#else
-static inline void gic_v3_dist_restore(void) {}
-static inline void gic_v3_dist_save(void) {}
-#endif
 
 static struct device *dev;
 
@@ -62,23 +54,11 @@ static bool system_sleep_allowed(void)
  */
 static int system_sleep_enter(struct cpumask *mask)
 {
-	gic_v3_dist_save();
-	return rpmh_flush(dev);
-}
-
-/**
- * system_sleep_exit() - Activities done when exiting system low power modes
- */
-static void system_sleep_exit(bool success)
-{
-	if (success)
-		msm_rpmh_master_stats_update();
-	gic_v3_dist_restore();
+	return rpmh_write_sleep_and_wake(dev);
 }
 
 static struct system_pm_ops pm_ops = {
 	.enter = system_sleep_enter,
-	.exit = system_sleep_exit,
 	.update_wakeup = system_sleep_update_wakeup,
 	.sleep_allowed = system_sleep_allowed,
 };
@@ -93,6 +73,7 @@ static const struct of_device_id sys_pm_drv_match[] = {
 	{ .compatible = "qcom,system-pm", },
 	{ }
 };
+MODULE_DEVICE_TABLE(of, sys_pm_drv_match);
 
 static struct platform_driver sys_pm_driver = {
 	.probe = sys_pm_probe,
@@ -102,4 +83,6 @@ static struct platform_driver sys_pm_driver = {
 		.of_match_table = sys_pm_drv_match,
 	},
 };
-builtin_platform_driver(sys_pm_driver);
+module_platform_driver(sys_pm_driver);
+
+MODULE_LICENSE("GPL v2");

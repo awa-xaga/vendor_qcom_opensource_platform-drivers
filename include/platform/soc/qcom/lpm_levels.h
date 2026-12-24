@@ -7,6 +7,9 @@
 #ifndef __SOC_QCOM_LPM_LEVEL_H__
 #define __SOC_QCOM_LPM_LEVEL_H__
 
+#include <linux/cpumask.h>
+#include <linux/types.h>
+
 struct system_pm_ops {
 	int (*enter)(struct cpumask *mask);
 	void (*exit)(bool success);
@@ -14,11 +17,6 @@ struct system_pm_ops {
 	bool (*sleep_allowed)(void);
 };
 
-#ifdef CONFIG_MSM_PM
 uint32_t register_system_pm_ops(struct system_pm_ops *pm_ops);
-#else
-static inline uint32_t register_system_pm_ops(struct system_pm_ops *pm_ops)
-{ return -ENODEV; }
-#endif
 
 #endif
